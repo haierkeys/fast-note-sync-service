@@ -55,5 +55,12 @@ test('real sidecar rejects malformed grants and isolates REST/MCP audiences', as
  const refreshed=await post('/oauth/token',{grant_type:'refresh_token',client_id:client.client_id,refresh_token:token.refresh_token,resource:params.resource});assert.equal(refreshed.status,200);
  const rotated=await refreshed.json();assert.notEqual(rotated.refresh_token,token.refresh_token);assert.equal(JSON.parse(Buffer.from(rotated.access_token.split('.')[1],'base64url')).aud,params.resource);
  assert.equal((await post('/oauth/token',{grant_type:'refresh_token',client_id:client.client_id,refresh_token:token.refresh_token})).status,400);
+ const codeOnlyResp=await fetch(origin+'/oauth/register',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({redirect_uris:[params.redirect_uri],token_endpoint_auth_method:'none',scope:params.scope,grant_types:['authorization_code']})});
+ const codeOnly=await codeOnlyResp.json();assert.equal(codeOnlyResp.status,201);
+ const codeOnlyAuth=await post('/oauth/authorize',{...params,client_id:codeOnly.client_id,credentials:'fixture',password:'fixture'});assert.equal(codeOnlyAuth.status,302);
+ const onlyTarget=new URL(codeOnlyAuth.headers.get('location'));
+ const onlyResponse=await post('/oauth/token',{grant_type:'authorization_code',client_id:codeOnly.client_id,code:onlyTarget.searchParams.get('code'),redirect_uri:params.redirect_uri,code_verifier:verifier,resource:params.resource});assert.equal(onlyResponse.status,200);assert.equal((await onlyResponse.json()).refresh_token,undefined);
+ assert.equal((await post('/oauth/token',{grant_type:'refresh_token',client_id:codeOnly.client_id,refresh_token:'not-granted'})).status,400);
+ const denied=await post('/oauth/authorize',{...params,action:'deny'});assert.equal(new URL(denied.headers.get('location')).searchParams.get('iss'),origin);
  const noScope=await fetch(origin+'/oauth/register',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({redirect_uris:['http://127.0.0.1:8765/callback'],token_endpoint_auth_method:'none',scope:'typo:read'})});assert.equal(noScope.status,400);
 });

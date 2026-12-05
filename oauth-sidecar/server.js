@@ -90,7 +90,8 @@ function validClient(client, id) {
     (client.token_endpoint_auth_method === 'none' ||
       (typeof client.client_secret === 'string' && client.client_secret.length >= 32)) &&
     Array.isArray(client.redirect_uris) && client.redirect_uris.every(isValidRedirectUri) &&
-    typeof client.scope === 'string' && validScope(client.scope);
+    typeof client.scope === 'string' && validScope(client.scope) &&
+    Array.isArray(client.grant_types) && client.grant_types.length > 0 && client.grant_types.every(g => ['authorization_code', 'refresh_token'].includes(g)) && client.grant_types.includes('authorization_code');
 }
 
 function validScope(scope) {
@@ -633,6 +634,7 @@ async function handleRegister(req, res) {
     });
   }
 
+  if (body.grant_types !== undefined && (!Array.isArray(body.grant_types) || !body.grant_types.includes('authorization_code') || body.grant_types.some(g => !['authorization_code', 'refresh_token'].includes(g)))) return sendJson(res, 400, { error: 'invalid_client_metadata' });
   const clientId = `dcr_${crypto.randomBytes(16).toString('hex')}`;
   const clientSecret = authMethod === 'none' ? undefined : crypto.randomBytes(32).toString('base64url');
   const nowSec = Math.floor(Date.now() / 1000);
@@ -733,6 +735,7 @@ async function handleAuthorizePost(req, res) {
   const redirectTarget = new URL(params.redirect_uri);
   if (params.action === 'deny') {
     redirectTarget.searchParams.set('error', 'access_denied');
+    redirectTarget.searchParams.set('iss', PUBLIC_ORIGIN);
     if (params.state) redirectTarget.searchParams.set('state', params.state);
     res.writeHead(302, { Location: redirectTarget.toString(), 'Cache-Control': 'no-store' });
     return res.end();
@@ -841,6 +844,7 @@ async function handleToken(req, res) {
   }
 
   const grantType = String(body.grant_type || '');
+  if (!client.grant_types.includes(grantType)) return sendJson(res, 400, { error: 'unauthorized_client' }, noStore);
   if (grantType === 'authorization_code') {
     pruneAuthCodes();
     const code = String(body.code || '');
@@ -873,7 +877,7 @@ async function handleToken(req, res) {
       resource: entry.resource,
     });
     const refreshToken = crypto.randomBytes(48).toString('base64url');
-    STATE.refreshTokens[refreshToken] = {
+    if (client.grant_types.includes('refresh_token')) STATE.refreshTokens[refreshToken] = {
       client_id: client.client_id,
       uid: entry.uid,
       email: entry.email,
@@ -891,7 +895,7 @@ async function handleToken(req, res) {
         access_token: accessToken,
         token_type: 'Bearer',
         expires_in: ACCESS_TOKEN_TTL_SEC,
-        refresh_token: refreshToken,
+        ...(client.grant_types.includes('refresh_token') ? { refresh_token: refreshToken } : {}),
         scope: entry.scope,
       },
       noStore
