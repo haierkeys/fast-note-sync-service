@@ -4,6 +4,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/haierkeys/fast-note-sync-service/internal/app"
 	"github.com/haierkeys/fast-note-sync-service/internal/dto"
+	"github.com/haierkeys/fast-note-sync-service/internal/middleware"
 	pkgapp "github.com/haierkeys/fast-note-sync-service/pkg/app"
 	"github.com/haierkeys/fast-note-sync-service/pkg/code"
 	apperrors "github.com/haierkeys/fast-note-sync-service/pkg/errors"
@@ -100,6 +101,10 @@ func (h *FolderHandler) Create(c *gin.Context) {
 		return
 	}
 
+	if !middleware.RESTOAuthHasScope(c, "notes:read", "files:read") {
+		response.ToResponse(code.Success)
+		return
+	}
 	response.ToResponse(code.Success.WithData(res))
 }
 

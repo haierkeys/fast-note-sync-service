@@ -68,7 +68,7 @@ func TestOAuthMetadataRoutes_Output(t *testing.T) {
 	}
 }
 
-func TestOAuthMetadataRoutes_DefaultFNSScopeOmitsScopesSupported(t *testing.T) {
+func TestOAuthMetadataRoutes_DefaultFNSScopeAdvertisesScopes(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
 	r := gin.New()
@@ -95,8 +95,8 @@ func TestOAuthMetadataRoutes_DefaultFNSScopeOmitsScopesSupported(t *testing.T) {
 	if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil {
 		t.Fatalf("Unmarshal() error = %v", err)
 	}
-	if len(body.ScopesSupported) != 0 {
-		t.Fatalf("scopes_supported = %#v, want empty", body.ScopesSupported)
+	if len(body.ScopesSupported) != 1 || body.ScopesSupported[0] != "notes:read" {
+		t.Fatalf("scopes_supported = %#v, want notes:read", body.ScopesSupported)
 	}
 }
 

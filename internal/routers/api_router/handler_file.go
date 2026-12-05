@@ -139,7 +139,7 @@ func (h *FileHandler) GetInfo(c *gin.Context) {
 	if contentType != "" {
 		c.Header("Content-Type", contentType)
 	}
-	c.Header("Cache-Control", "public, s-maxage=31536000, max-age=31536000, must-revalidate")
+	c.Header("Cache-Control", "private, no-store")
 	if etag != "" {
 		c.Header("ETag", etag)
 	}

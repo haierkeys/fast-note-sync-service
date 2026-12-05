@@ -204,9 +204,12 @@ func extractScopes(claims jwt.MapClaims) []string {
 		}
 	}
 
-	appendClaimScopes(claims["scope"])
-	appendClaimScopes(claims["scp"])
-	appendClaimScopes(claims["permissions"])
+	for _, key := range []string{"scope", "scp", "permissions"} {
+		if value, exists := claims[key]; exists {
+			appendClaimScopes(value)
+			break
+		}
+	}
 
 	return scopes
 }

@@ -233,13 +233,10 @@ func (v *oauthVerifierAdapter) VerifyBearerToken(ctx context.Context, token stri
 	if err != nil {
 		return nil, err
 	}
-	fnsScope := v.defaultScope
-	if fnsScope == "" {
-		client := firstNonEmpty(clientType, v.client)
-		fnsScope, err = internaloauth.MapOAuthScopesToFNS(client, claims.Scopes)
-		if err != nil {
-			return nil, err
-		}
+	client := firstNonEmpty(clientType, v.client)
+	fnsScope, err := constrainedMCPScope(client, claims.Scopes, v.defaultScope)
+	if err != nil {
+		return nil, err
 	}
 	return &MCPOAuthClaims{
 		UID:         uid,
@@ -247,4 +244,27 @@ func (v *oauthVerifierAdapter) VerifyBearerToken(ctx context.Context, token stri
 		FNSScope:    fnsScope,
 		OAuthScopes: claims.Scopes,
 	}, nil
+}
+
+// constrainedMCPScope intersects the configured ceiling with delegated permissions.
+// The legacy FNS permission engine treats write as implying read, so write-only
+// grants cannot be represented safely and are omitted.
+func constrainedMCPScope(client string, scopes []string, ceiling string) (string, error) {
+	granted := make(map[string]bool)
+	for _, scope := range scopes {
+		granted[scope] = true
+	}
+	allowed := make([]string, 0, 4)
+	for _, pair := range []struct{ oauth, fn, read string }{
+		{"notes:read", "note_r", ""}, {"notes:write", "note_w", "notes:read"},
+		{"files:read", "file_r", ""}, {"files:write", "file_w", "files:read"},
+	} {
+		if granted[pair.oauth] && (pair.read == "" || granted[pair.read]) && (ceiling == "" || pkgapp.VerifyPermissions(ceiling, "mcp", client, pair.fn)) {
+			allowed = append(allowed, pair.fn)
+		}
+	}
+	if len(allowed) == 0 {
+		return "", internaloauth.ErrInsufficientScope
+	}
+	return "p:mcp c:" + client + " f:" + strings.Join(allowed, ","), nil
 }

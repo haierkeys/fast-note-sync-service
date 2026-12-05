@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/haierkeys/fast-note-sync-service/internal/domain"
+	"gorm.io/gorm"
 )
 
 const (
@@ -80,7 +81,10 @@ func (m *SubjectMapper) mapEmail(ctx context.Context, claims map[string]interfac
 
 	user, err := m.repo.GetByEmail(ctx, email)
 	if err != nil {
-		return 0, fmt.Errorf("%w: %v", ErrSubjectNotFound, err)
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return 0, fmt.Errorf("%w: %v", ErrSubjectNotFound, err)
+		}
+		return 0, fmt.Errorf("user lookup: %w", err)
 	}
 	if user == nil || user.UID == 0 {
 		return 0, fmt.Errorf("%w: email %q", ErrSubjectNotFound, email)
