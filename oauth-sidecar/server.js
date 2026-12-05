@@ -672,7 +672,7 @@ function validateAuthorizeParams(params) {
   const clientId = String(params.client_id || '').trim();
   const redirectUri = String(params.redirect_uri || '').trim();
   const responseType = String(params.response_type || '').trim();
-  const challengeMethod = String(params.code_challenge_method || '').trim();
+  const challengeMethod = params.code_challenge_method;
 
   const client = ownRecord(STATE.clients, clientId);
   if (!validClient(client, clientId)) {
@@ -773,8 +773,8 @@ async function handleAuthorizePost(req, res) {
   authCodes.set(code, {
     client_id: check.client.client_id,
     redirect_uri: params.redirect_uri,
-    code_challenge: params.code_challenge || '',
-    code_challenge_method: params.code_challenge ? (params.code_challenge_method || 'plain') : '',
+    code_challenge: params.code_challenge,
+    code_challenge_method: 'S256',
     scope: normalizeScope(params.scope),
     resource: params.resource || RESOURCE_URI,
     uid: user.uid,
@@ -857,20 +857,12 @@ async function handleToken(req, res) {
       return sendJson(res, 400, { error: 'invalid_grant', error_description: 'redirect_uri mismatch' }, noStore);
     }
 
-    if (entry.code_challenge) {
-      const verifier = String(body.code_verifier || '');
-      if (!verifier) {
-        return sendJson(res, 400, { error: 'invalid_grant', error_description: 'Missing code_verifier' }, noStore);
-      }
-      if (entry.code_challenge_method === 'S256') {
-        const computed = crypto.createHash('sha256').update(verifier).digest('base64url');
-        if (!safeEqual(computed, entry.code_challenge)) {
-          return sendJson(res, 400, { error: 'invalid_grant', error_description: 'PKCE verification failed' }, noStore);
-        }
-      } else if (!safeEqual(verifier, entry.code_challenge)) {
-        return sendJson(res, 400, { error: 'invalid_grant', error_description: 'PKCE verification failed' }, noStore);
-      }
+    const verifier = body.code_verifier;
+    if (entry.code_challenge_method !== 'S256' || typeof entry.code_challenge !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(entry.code_challenge) || typeof verifier !== 'string' || !/^[A-Za-z0-9._~-]{43,128}$/.test(verifier)) {
+      return sendJson(res, 400, { error: 'invalid_grant' }, noStore);
     }
+    const computed = crypto.createHash('sha256').update(verifier).digest('base64url');
+    if (!safeEqual(computed, entry.code_challenge)) return sendJson(res, 400, { error: 'invalid_grant' }, noStore);
 
     if (!ALLOWED_RESOURCES.has(entry.resource) || (body.resource && body.resource !== entry.resource) || !validScope(entry.scope) || !Number.isSafeInteger(entry.uid) || entry.uid <= 0) return sendJson(res, 400, { error: 'invalid_grant' }, noStore);
     const accessToken = signAccessToken({
@@ -920,7 +912,7 @@ async function handleToken(req, res) {
       return sendJson(res, 400, { error: 'invalid_grant', error_description: 'client_id mismatch' }, noStore);
     }
 
-    if ((body.resource && body.resource !== stored.resource) || (body.scope && ( !validScope(body.scope) || body.scope.split(/\s+/).some(scope => !stored.scope.split(/\s+/).includes(scope))))) return sendJson(res, 400, { error: 'invalid_target' }, noStore);
+    if ((body.resource && body.resource !== stored.resource) || (body.scope && body.scope !== stored.scope)) return sendJson(res, 400, { error: 'invalid_target' }, noStore);
     delete STATE.refreshTokens[oldRefresh];
     const newRefresh = crypto.randomBytes(48).toString('base64url');
     STATE.refreshTokens[newRefresh] = {

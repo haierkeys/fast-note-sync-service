@@ -42,7 +42,7 @@ test('real sidecar rejects malformed grants and isolates REST/MCP audiences', as
  assert.equal(fs.readFileSync(path.join(dir,'state.json'),'utf8'),initial);
  const verifier=crypto.randomBytes(32).toString('base64url');
  const params={client_id:client.client_id,redirect_uri:'http://127.0.0.1:8765/callback?bound=1',response_type:'code',scope:'notes:read vaults:read',state:'fixture-state',code_challenge:crypto.createHash('sha256').update(verifier).digest('base64url'),code_challenge_method:'S256',resource:origin+'/api'};
- for(const bad of [{scope:'typo:read'},{scope:'notes:write'},{resource:'https://other.example/api'},{code_challenge:''},{code_challenge_method:'plain'},{redirect_uri:'http://127.0.0.1:8765/callback?bound=2'}]){
+ for(const bad of [{scope:'typo:read'},{scope:'notes:write'},{resource:'https://other.example/api'},{code_challenge:''},{code_challenge_method:'plain'},{code_challenge_method:' S256'},{code_challenge_method:'S256 '},{redirect_uri:'http://127.0.0.1:8765/callback?bound=2'}]){
   const response=await post('/oauth/authorize',{...params,...bad,credentials:'fixture',password:'fixture'});assert.equal(response.status,400);
  }
  const auth=await post('/oauth/authorize',{...params,credentials:'fixture',password:'fixture'});assert.equal(auth.status,302);
@@ -51,6 +51,7 @@ test('real sidecar rejects malformed grants and isolates REST/MCP audiences', as
  const token=await tokenResp.json();const claims=JSON.parse(Buffer.from(token.access_token.split('.')[1],'base64url'));
  assert.equal(claims.aud,origin+'/api');assert.equal(claims.sub,'7');assert.equal(claims.scope,'notes:read vaults:read');
  const wrong=await post('/oauth/token',{grant_type:'refresh_token',client_id:client.client_id,refresh_token:token.refresh_token,resource:origin+'/api/mcp'});assert.equal(wrong.status,400);
+ const reduced=await post('/oauth/token',{grant_type:'refresh_token',client_id:client.client_id,refresh_token:token.refresh_token,scope:'notes:read',resource:params.resource});assert.equal(reduced.status,400);
  const refreshed=await post('/oauth/token',{grant_type:'refresh_token',client_id:client.client_id,refresh_token:token.refresh_token,resource:params.resource});assert.equal(refreshed.status,200);
  const rotated=await refreshed.json();assert.notEqual(rotated.refresh_token,token.refresh_token);assert.equal(JSON.parse(Buffer.from(rotated.access_token.split('.')[1],'base64url')).aud,params.resource);
  assert.equal((await post('/oauth/token',{grant_type:'refresh_token',client_id:client.client_id,refresh_token:token.refresh_token})).status,400);
