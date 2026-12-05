@@ -22,3 +22,13 @@ When deploying the security migration, rotate signing keys and invalidate old
 refresh tokens. Service configuration must map actual users (email), and MCP
 permissions must be constrained by JWT scopes rather than fixed read/write grants.
 A rollback must not restore vulnerable signing behavior or old compromised keys.
+
+Device clients register as public clients with `grant_types` containing
+`urn:ietf:params:oauth:grant-type:device_code` and optionally `refresh_token`.
+They POST `client_id`, exact `resource` and `scope` to `/oauth/device/code`,
+show the returned verification URI and short code, and poll `/oauth/token`
+with the device grant, `client_id`, and `device_code` at the returned interval.
+The browser shows the client, resource and scopes before FNS login and consent.
+Codes and browser sessions are held in memory and expire after ten minutes; a
+sidecar restart invalidates pending requests. Pollers must handle
+`authorization_pending`, `slow_down`, `access_denied` and `expired_token`.

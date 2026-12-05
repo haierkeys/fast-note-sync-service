@@ -16,6 +16,9 @@ const DEFAULT_CLIENT_ID = process.env.DEFAULT_CLIENT_ID || 'fns-gemini-web';
 const DEFAULT_SCOPES = ['notes:read', 'notes:write', 'files:read', 'files:write', 'vaults:read'];
 const ACCESS_TOKEN_TTL_SEC = Number(process.env.ACCESS_TOKEN_TTL_SEC || 86400);
 const REFRESH_TOKEN_TTL_SEC = Number(process.env.REFRESH_TOKEN_TTL_SEC || 90 * 86400);
+const DEVICE_GRANT = 'urn:ietf:params:oauth:grant-type:device_code';
+const DEVICE_TTL_MS = 10 * 60 * 1000;
+const DEVICE_INTERVAL_SEC = 5;
 const AUTH_CODE_TTL_MS = 5 * 60 * 1000;
 const KEY_ID = 'fns-oauth-key-' + crypto.randomBytes(12).toString('hex');
 const REST_RESOURCE_URI = `${PUBLIC_ORIGIN}/api`;
@@ -91,7 +94,7 @@ function validClient(client, id) {
       (typeof client.client_secret === 'string' && client.client_secret.length >= 32)) &&
     Array.isArray(client.redirect_uris) && client.redirect_uris.every(isValidRedirectUri) &&
     typeof client.scope === 'string' && validScope(client.scope) &&
-    Array.isArray(client.grant_types) && client.grant_types.length > 0 && client.grant_types.every(g => ['authorization_code', 'refresh_token'].includes(g)) && client.grant_types.includes('authorization_code');
+    Array.isArray(client.grant_types) && client.grant_types.length > 0 && client.grant_types.every(g => ['authorization_code', 'refresh_token', DEVICE_GRANT].includes(g)) && (client.grant_types.includes('authorization_code') || client.grant_types.includes(DEVICE_GRANT));
 }
 
 function validScope(scope) {
@@ -140,6 +143,9 @@ function loadOrCreateState() {
 const KEYS = loadOrCreateKeys();
 const STATE = loadOrCreateState();
 const authCodes = new Map();
+const deviceCodes = new Map();
+const deviceSessions = new Map();
+const deviceAttempts = new Map();
 
 function saveState() {
   const nowSec = Math.floor(Date.now() / 1000);
@@ -590,12 +596,13 @@ function handleAuthorizationServerMetadata(res, headOnly = false) {
     issuer: PUBLIC_ORIGIN,
     authorization_endpoint: `${PUBLIC_ORIGIN}/oauth/authorize`,
     token_endpoint: `${PUBLIC_ORIGIN}/oauth/token`,
+    device_authorization_endpoint: `${PUBLIC_ORIGIN}/oauth/device/code`,
     registration_endpoint: `${PUBLIC_ORIGIN}/oauth/register`,
     jwks_uri: `${PUBLIC_ORIGIN}/.well-known/jwks.json`,
     scopes_supported: DEFAULT_SCOPES,
     response_types_supported: ['code'],
     response_modes_supported: ['query'],
-    grant_types_supported: ['authorization_code', 'refresh_token'],
+    grant_types_supported: ['authorization_code', 'refresh_token', DEVICE_GRANT],
     token_endpoint_auth_methods_supported: ['none', 'client_secret_post', 'client_secret_basic'],
     code_challenge_methods_supported: ['S256'],
     authorization_response_iss_parameter_supported: true,
@@ -619,7 +626,9 @@ async function handleRegister(req, res) {
   if (!body || typeof body !== 'object' || Array.isArray(body) || Object.keys(STATE.clients).length >= MAX_CLIENTS) return sendJson(res, 400, { error: 'invalid_client_metadata' });
   if (body.scope !== undefined && !validScope(body.scope)) return sendJson(res, 400, { error: 'invalid_scope' });
   const redirectUris = Array.isArray(body.redirect_uris) ? body.redirect_uris : [];
-  if (redirectUris.length === 0 || redirectUris.length > 10 || !redirectUris.every(isValidRedirectUri)) {
+  const grants = body.grant_types === undefined ? ['authorization_code', 'refresh_token'] : body.grant_types;
+  if (!Array.isArray(grants) || !grants.length || grants.some(g => !['authorization_code', 'refresh_token', DEVICE_GRANT].includes(g)) || (!grants.includes('authorization_code') && !grants.includes(DEVICE_GRANT))) return sendJson(res, 400, { error: 'invalid_client_metadata' });
+  if ((grants.includes('authorization_code') && redirectUris.length === 0) || redirectUris.length > 10 || !redirectUris.every(isValidRedirectUri)) {
     return sendJson(res, 400, {
       error: 'invalid_redirect_uri',
       error_description: 'redirect_uris must be a non-empty array of valid https or loopback http URLs',
@@ -634,7 +643,6 @@ async function handleRegister(req, res) {
     });
   }
 
-  if (body.grant_types !== undefined && (!Array.isArray(body.grant_types) || !body.grant_types.includes('authorization_code') || body.grant_types.some(g => !['authorization_code', 'refresh_token'].includes(g)))) return sendJson(res, 400, { error: 'invalid_client_metadata' });
   const clientId = `dcr_${crypto.randomBytes(16).toString('hex')}`;
   const clientSecret = authMethod === 'none' ? undefined : crypto.randomBytes(32).toString('base64url');
   const nowSec = Math.floor(Date.now() / 1000);
@@ -680,6 +688,7 @@ function validateAuthorizeParams(params) {
   if (!validClient(client, clientId)) {
     return { error: '未知的 client_id，请检查客户端配置或重新注册。' };
   }
+  if (!client.grant_types.includes('authorization_code')) return { error: 'Client is not authorized for authorization code' };
   if (!isRedirectAllowedForClient(client, redirectUri)) {
     return { error: 'redirect_uri 未被注册或协议不合法（仅允许 https 或 localhost）。' };
   }
@@ -819,6 +828,108 @@ function extractClientCredentials(req, body) {
   return { clientId, clientSecret };
 }
 
+function pruneDevices() {
+  const now = Date.now();
+  for (const [key, entry] of deviceCodes) if (entry.expiresAt + DEVICE_TTL_MS <= now) deviceCodes.delete(key);
+  for (const [key, session] of deviceSessions) if (session.expiresAt <= now) deviceSessions.delete(key);
+  for (const [key, attempt] of deviceAttempts) if (attempt.until <= now) deviceAttempts.delete(key);
+}
+
+function deviceRateAllowed(req) {
+  pruneDevices();
+  // Use the socket address, not a client-controlled forwarded header.
+  const ip = req.socket.remoteAddress || 'unknown';
+  let attempt = deviceAttempts.get(ip);
+  if (!attempt) {
+    if (deviceAttempts.size >= 10000) return false;
+    attempt = { count: 0, until: Date.now() + 60 * 1000 };
+    deviceAttempts.set(ip, attempt);
+  }
+  return ++attempt.count <= 20;
+}
+
+async function handleDeviceCode(req, res) {
+  const headers = { 'Cache-Control': 'no-store', Pragma: 'no-cache' };
+  let body;
+  try { body = parseFormOrJson(req, await readBody(req, 16384)); } catch { return sendJson(res, 400, { error: 'invalid_request' }, headers); }
+  const client = ownRecord(STATE.clients, body.client_id);
+  if (!validClient(client, body.client_id) || client.token_endpoint_auth_method !== 'none' || !client.grant_types.includes(DEVICE_GRANT)) return sendJson(res, 400, { error: 'invalid_client' }, headers);
+  if (!ALLOWED_RESOURCES.has(body.resource)) return sendJson(res, 400, { error: 'invalid_target' }, headers);
+  if (!validScope(body.scope)) return sendJson(res, 400, { error: 'invalid_scope' }, headers);
+  const scope = normalizeScope(body.scope);
+  if (scope.split(' ').some(s => !client.scope.split(/\s+/).includes(s))) return sendJson(res, 400, { error: 'invalid_scope' }, headers);
+  pruneDevices();
+  if (deviceCodes.size >= 10000) return sendJson(res, 503, { error: 'temporarily_unavailable' }, headers);
+  let userCode;
+  const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  do {
+    const bytes = crypto.randomBytes(8);
+    userCode = Array.from(bytes, b => alphabet[b & 31]).join('').replace(/^(.{4})/, '$1-');
+  } while (Array.from(deviceCodes.values()).some(e => e.userCode === userCode));
+  const deviceCode = crypto.randomBytes(32).toString('base64url');
+  deviceCodes.set(deviceCode, { userCode, client_id: client.client_id, resource: body.resource, scope, status: 'pending', expiresAt: Date.now() + DEVICE_TTL_MS, interval: DEVICE_INTERVAL_SEC, lastPoll: 0 });
+  const verificationUri = `${PUBLIC_ORIGIN}/oauth/device`;
+  return sendJson(res, 200, { device_code: deviceCode, user_code: userCode, verification_uri: verificationUri, verification_uri_complete: `${verificationUri}?user_code=${encodeURIComponent(userCode)}`, expires_in: DEVICE_TTL_MS / 1000, interval: DEVICE_INTERVAL_SEC }, headers);
+}
+
+function deviceHtml(content) {
+  return `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>设备授权</title></head><body><main><h1>Fast Note Sync 设备授权</h1>${content}</main></body></html>`;
+}
+
+function deviceCookie(req) {
+  const match = String(req.headers.cookie || '').match(/(?:^|;\s*)fns_device=([A-Za-z0-9_-]+)/);
+  return match && match[1];
+}
+
+function deviceForm(entry, session, error = '') {
+  const client = ownRecord(STATE.clients, entry.client_id);
+  return deviceHtml(`<p>${escapeHtml(error)}</p><p>请确认浏览器显示的短码与设备上的短码一致。</p><p>短码：<strong>${escapeHtml(entry.userCode)}</strong></p><p>客户端：${escapeHtml(client.client_name || client.client_id)}</p><p>资源：<code>${escapeHtml(entry.resource)}</code></p><p>权限：<code>${escapeHtml(entry.scope)}</code></p><form method="post" action="/oauth/device"><input type="hidden" name="csrf" value="${escapeHtml(session.csrf)}"><label>用户名或邮箱 <input name="credentials" autocomplete="username" required></label><label>密码 <input type="password" name="password" autocomplete="current-password" required></label><button name="action" value="approve">登录并授权</button><button name="action" value="deny" formnovalidate>拒绝</button></form>`);
+}
+
+function handleDeviceGet(req, reqUrl, res) {
+  if (!deviceRateAllowed(req)) return sendHtml(res, 429, deviceHtml('<p>请求过于频繁，请稍后重试。</p>'));
+  const code = (reqUrl.searchParams.get('user_code') || '').trim().toUpperCase();
+  if (!code) return sendHtml(res, 200, deviceHtml('<form method="get" action="/oauth/device"><label>设备短码 <input name="user_code" required></label><button>继续</button></form>'));
+  const found = Array.from(deviceCodes.entries()).find(([, e]) => e.userCode === code && e.status === 'pending' && e.expiresAt > Date.now());
+  if (!found) return sendHtml(res, 400, deviceHtml('<p>短码无效或已过期。</p>'));
+  if (deviceSessions.size >= 10000) return sendHtml(res, 503, deviceHtml('<p>请稍后重试。</p>'));
+  const id = crypto.randomBytes(32).toString('base64url');
+  const session = { csrf: crypto.randomBytes(32).toString('base64url'), deviceCode: found[0], expiresAt: found[1].expiresAt };
+  deviceSessions.set(id, session);
+  res.setHeader('Set-Cookie', `fns_device=${id}; Path=/oauth/device; HttpOnly; SameSite=Strict${PUBLIC_ORIGIN.startsWith('https:') ? '; Secure' : ''}`);
+  res.setHeader('Referrer-Policy', 'no-referrer');
+  return sendHtml(res, 200, deviceForm(found[1], session));
+}
+
+async function handleDevicePost(req, res) {
+  if (!deviceRateAllowed(req)) return sendHtml(res, 429, deviceHtml('<p>请求过于频繁，请稍后重试。</p>'));
+  let body;
+  try { body = parseFormOrJson(req, await readBody(req, 16384)); } catch { return sendHtml(res, 400, deviceHtml('<p>请求无效。</p>')); }
+  const id = deviceCookie(req);
+  const session = deviceSessions.get(id);
+  const entry = session && deviceCodes.get(session.deviceCode);
+  if (!session || !safeEqual(body.csrf, session.csrf) || !entry || entry.status !== 'pending' || entry.expiresAt <= Date.now()) return sendHtml(res, 400, deviceHtml('<p>会话无效或已过期。</p>'));
+  if (body.action === 'deny') {
+    entry.status = 'denied'; deviceSessions.delete(id);
+    return sendHtml(res, 200, deviceHtml('<p>已拒绝授权。</p>'));
+  }
+  if (body.action !== 'approve' || !body.credentials || !body.password) return sendHtml(res, 400, deviceForm(entry, session, '请输入账号和密码。'));
+  let user;
+  try { user = await verifyFnsCredentials(String(body.credentials).trim(), String(body.password)); } catch { return sendHtml(res, 502, deviceForm(entry, session, '验证服务不可用。')); }
+  if (!user) return sendHtml(res, 401, deviceForm(entry, session, '用户名或密码错误。'));
+  if (entry.status !== 'pending' || entry.expiresAt <= Date.now()) return sendHtml(res, 400, deviceHtml('<p>授权已结束或过期。</p>'));
+  entry.uid = user.uid; entry.email = user.email; entry.status = 'approved'; deviceSessions.delete(id);
+  return sendHtml(res, 200, deviceHtml('<p>授权成功，可以返回设备。</p>'));
+}
+
+function issueGrant(res, client, entry, headers) {
+  const accessToken = signAccessToken({ uid: entry.uid, email: entry.email, clientId: client.client_id, scope: entry.scope, resource: entry.resource });
+  const refreshToken = crypto.randomBytes(48).toString('base64url');
+  if (client.grant_types.includes('refresh_token')) STATE.refreshTokens[refreshToken] = { client_id: client.client_id, uid: entry.uid, email: entry.email, scope: entry.scope, resource: entry.resource, expiresAt: Math.floor(Date.now() / 1000) + REFRESH_TOKEN_TTL_SEC, sessionExpiresAt: Math.floor(Date.now() / 1000) + MAX_SESSION_SEC };
+  saveState();
+  return sendJson(res, 200, { access_token: accessToken, token_type: 'Bearer', expires_in: ACCESS_TOKEN_TTL_SEC, ...(client.grant_types.includes('refresh_token') ? { refresh_token: refreshToken } : {}), scope: entry.scope }, headers);
+}
+
 async function handleToken(req, res) {
   const noStore = { 'Cache-Control': 'no-store', 'Pragma': 'no-cache' };
   let body;
@@ -845,6 +956,20 @@ async function handleToken(req, res) {
 
   const grantType = String(body.grant_type || '');
   if (!client.grant_types.includes(grantType)) return sendJson(res, 400, { error: 'unauthorized_client' }, noStore);
+  if (grantType === DEVICE_GRANT) {
+    const code = String(body.device_code || '');
+    const entry = deviceCodes.get(code);
+    if (!entry || entry.client_id !== client.client_id) return sendJson(res, 400, { error: 'invalid_grant' }, noStore);
+    if (entry.expiresAt <= Date.now()) return sendJson(res, 400, { error: 'expired_token' }, noStore);
+    if ((body.resource && body.resource !== entry.resource) || (body.scope && body.scope !== entry.scope)) return sendJson(res, 400, { error: 'invalid_target' }, noStore);
+    const now = Date.now();
+    if (entry.lastPoll && now - entry.lastPoll < entry.interval * 1000) { entry.interval += 5; entry.lastPoll = now; return sendJson(res, 400, { error: 'slow_down' }, noStore); }
+    entry.lastPoll = now;
+    if (entry.status === 'pending') return sendJson(res, 400, { error: 'authorization_pending' }, noStore);
+    if (entry.status === 'denied') { deviceCodes.delete(code); return sendJson(res, 400, { error: 'access_denied' }, noStore); }
+    deviceCodes.delete(code);
+    return issueGrant(res, client, entry, noStore);
+  }
   if (grantType === 'authorization_code') {
     pruneAuthCodes();
     const code = String(body.code || '');
@@ -869,37 +994,7 @@ async function handleToken(req, res) {
     if (!safeEqual(computed, entry.code_challenge)) return sendJson(res, 400, { error: 'invalid_grant' }, noStore);
 
     if (!ALLOWED_RESOURCES.has(entry.resource) || (body.resource && body.resource !== entry.resource) || !validScope(entry.scope) || !Number.isSafeInteger(entry.uid) || entry.uid <= 0) return sendJson(res, 400, { error: 'invalid_grant' }, noStore);
-    const accessToken = signAccessToken({
-      uid: entry.uid,
-      email: entry.email,
-      clientId: client.client_id,
-      scope: entry.scope,
-      resource: entry.resource,
-    });
-    const refreshToken = crypto.randomBytes(48).toString('base64url');
-    if (client.grant_types.includes('refresh_token')) STATE.refreshTokens[refreshToken] = {
-      client_id: client.client_id,
-      uid: entry.uid,
-      email: entry.email,
-      scope: entry.scope,
-      resource: entry.resource,
-      expiresAt: Math.floor(Date.now() / 1000) + REFRESH_TOKEN_TTL_SEC,
-      sessionExpiresAt: Math.floor(Date.now() / 1000) + MAX_SESSION_SEC,
-    };
-    saveState();
-
-    return sendJson(
-      res,
-      200,
-      {
-        access_token: accessToken,
-        token_type: 'Bearer',
-        expires_in: ACCESS_TOKEN_TTL_SEC,
-        ...(client.grant_types.includes('refresh_token') ? { refresh_token: refreshToken } : {}),
-        scope: entry.scope,
-      },
-      noStore
-    );
+    return issueGrant(res, client, entry, noStore);
   }
 
   if (grantType === 'refresh_token') {
@@ -1095,6 +1190,10 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'POST' && pathname === '/oauth/register') {
       return await handleRegister(req, res);
     }
+
+    if (req.method === 'POST' && pathname === '/oauth/device/code') return await handleDeviceCode(req, res);
+    if (pathname === '/oauth/device' && req.method === 'GET') return handleDeviceGet(req, reqUrl, res);
+    if (pathname === '/oauth/device' && req.method === 'POST') return await handleDevicePost(req, res);
 
     if (pathname === '/oauth/authorize') {
       if (req.method === 'GET') {

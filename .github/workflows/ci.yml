@@ -30,7 +30,7 @@ jobs:
         with:
           node-version: 22
       - name: Test authorization sidecar security boundaries
-        run: node --test oauth-sidecar/security.test.cjs
+        run: node --test oauth-sidecar/security.test.cjs oauth-sidecar/device.test.cjs
       - name: Test all packages
         run: go test -p 2 -timeout 10m ./...
       - name: Build service
