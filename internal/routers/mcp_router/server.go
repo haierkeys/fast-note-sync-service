@@ -72,6 +72,35 @@ func checkPermission(ctx context.Context, function string) error {
 	return nil
 }
 
+// checkOAuthToolScopes applies only to OAuth; static FNS tokens retain their existing policy.
+func checkOAuthToolScopes(ctx context.Context, required ...string) error {
+	value := ctx.Value("oauth_scopes")
+	if value == nil {
+		return nil
+	}
+	scopes, ok := value.([]string)
+	if !ok {
+		return fmt.Errorf("permission denied: invalid oauth scopes")
+	}
+	granted := make(map[string]bool, len(scopes))
+	for _, scope := range scopes {
+		granted[scope] = true
+	}
+	for _, scope := range required {
+		if !granted[scope] {
+			return fmt.Errorf("permission denied: %s", scope)
+		}
+	}
+	return nil
+}
+
+func denyOAuthVaultManagement(ctx context.Context) error {
+	if ctx.Value("oauth_scopes") != nil {
+		return fmt.Errorf("permission denied: OAuth vault management is not supported")
+	}
+	return nil
+}
+
 // checkVaultAccess verifies whether the target vault is permitted by the token's vault allowlist.
 // If the token has no vault restriction (vaults == ""), all vaults are allowed.
 // checkVaultAccess 验证目标笔记库是否在 token 的允许列表中。

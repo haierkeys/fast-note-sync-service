@@ -114,6 +114,9 @@ func registerVaultTools(srv *mcpsrv.MCPServer, appContainer *app.App) {
 		mcp.WithOutputSchema[mcpVaultMutationOutput](),
 	)
 	srv.AddTool(writeMCPTool(toolCreateUpdateVault, cfg, false, "notes:write"), func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		if err := denyOAuthVaultManagement(ctx); err != nil {
+			return mcp.NewToolResultError(err.Error()), nil
+		}
 		if err := checkPermission(ctx, "note_w"); err != nil {
 			return mcp.NewToolResultError(err.Error()), nil
 		}
@@ -169,6 +172,9 @@ func registerVaultTools(srv *mcpsrv.MCPServer, appContainer *app.App) {
 		mcp.WithOutputSchema[mcpVaultMutationOutput](),
 	)
 	srv.AddTool(writeMCPTool(toolDeleteVault, cfg, true, "notes:write"), func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		if err := denyOAuthVaultManagement(ctx); err != nil {
+			return mcp.NewToolResultError(err.Error()), nil
+		}
 		if err := checkPermission(ctx, "note_w"); err != nil {
 			return mcp.NewToolResultError(err.Error()), nil
 		}

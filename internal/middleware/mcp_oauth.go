@@ -114,6 +114,7 @@ func MCPMixedAuthWithConfig(secretKey string, tokenService service.TokenService,
 
 		c.Set("user_token", &pkgapp.UserEntity{UID: uid})
 		c.Set("scope", scope)
+		c.Set("oauth_scopes", claims.OAuthScopes)
 		c.Next()
 	}
 }
