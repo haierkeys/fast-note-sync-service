@@ -10,7 +10,7 @@ This document does not cover WebGUI OIDC SSO login. The current implementation d
 
 ## What this implements
 
-The current OAuth implementation is for MCP access control.
+This runbook covers MCP access control. For the separately enabled REST resource and its scope boundaries, see [REST API OAuth](rest-oauth.md).
 
 When `oauth.enabled` is true, `/api/mcp` and `/api/mcp/sse` become OAuth-aware protected resources:
 

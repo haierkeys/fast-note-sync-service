@@ -229,6 +229,8 @@ You can integrate FNS as an MCP server directly into compatible AI clients like 
 
 For OAuth-protected MCP deployments with Stytch, see [docs/runbook/mcp-oauth-stytch.md](docs/runbook/mcp-oauth-stytch.md) ([简体中文](docs/runbook/mcp-oauth-stytch.zh-CN.md), [繁體中文](docs/runbook/mcp-oauth-stytch.zh-TW.md)).
 
+For opt-in OAuth authentication of the REST data API, see [REST API OAuth](docs/runbook/rest-oauth.md). This resource-server feature supports generic HTTP clients and uses a separate REST audience and per-operation scopes.
+
 ### Common Request Header Parameters
 
 The following request headers are supported regardless of the transport mode used:
