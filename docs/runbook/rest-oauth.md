@@ -75,14 +75,17 @@ errors do not include raw tokens or verifier diagnostics.
 | --- | --- |
 | GET `/api/vault` | `vaults:read` |
 | Read/list notes, links and history; list folder notes | `notes:read` |
-| Create/update/delete/rename/restore notes, edit frontmatter/content, clear note recycle bin, restore history; create folders | `notes:write` |
+| Create folders; clear note recycle bin | `notes:write` |
+| Create/update/delete/rename/restore notes, edit frontmatter/content, restore history | Both `notes:read` and `notes:write` |
 | Read/list/download attachments; list folder files | `files:read` |
-| Upload/delete/rename/restore attachments; clear file recycle bin | `files:write` |
+| Clear file recycle bin | `files:write` |
+| Upload/delete/rename/restore attachments | Both `files:read` and `files:write` |
 | Read/list folders and folder tree | Both `notes:read` and `files:read` |
 | Recursively delete a folder | Both `notes:write` and `files:write` |
 
 Scopes are exact: write does not imply read; vault discovery does not grant note
-access. Folder deletion requires both write scopes because it can delete both
+access. Note and file mutations that return data also require read access, since
+their responses can reveal existing content or metadata. Folder deletion requires both write scopes because it can delete both
 notes and attachments. Scope checks use explicit registered route/method pairs;
 new endpoints are denied until explicitly assigned permissions.
 

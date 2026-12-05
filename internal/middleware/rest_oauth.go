@@ -95,12 +95,18 @@ func restOAuthScopes(method, path string) []string {
 		return []string{"vaults:read"}
 	case "GET /api/note", "GET /api/notes", "GET /api/note/backlinks", "GET /api/note/outlinks", "GET /api/note/history", "GET /api/note/histories", "GET /api/folder/notes":
 		return []string{"notes:read"}
-	case "POST /api/note", "DELETE /api/note", "PUT /api/note/restore", "POST /api/note/rename", "DELETE /api/note/recycle-clear", "PATCH /api/note/frontmatter", "POST /api/note/append", "POST /api/note/prepend", "POST /api/note/replace", "PUT /api/note/history/restore", "POST /api/folder":
+	case "DELETE /api/note/recycle-clear", "POST /api/folder":
 		return []string{"notes:write"}
+	case "POST /api/note", "DELETE /api/note", "PUT /api/note/restore", "POST /api/note/rename", "PATCH /api/note/frontmatter", "POST /api/note/append", "POST /api/note/prepend", "POST /api/note/replace", "PUT /api/note/history/restore":
+		// These handlers return note data, including potentially pre-existing content.
+		return []string{"notes:read", "notes:write"}
 	case "GET /api/file", "GET /api/file/info", "GET /api/files", "GET /api/folder/files":
 		return []string{"files:read"}
-	case "POST /api/file", "DELETE /api/file", "PUT /api/file/restore", "POST /api/file/rename", "DELETE /api/file/recycle-clear":
+	case "DELETE /api/file/recycle-clear":
 		return []string{"files:write"}
+	case "POST /api/file", "DELETE /api/file", "PUT /api/file/restore", "POST /api/file/rename":
+		// These handlers return file metadata.
+		return []string{"files:read", "files:write"}
 	case "GET /api/folder", "GET /api/folders", "GET /api/folder/tree":
 		return []string{"notes:read", "files:read"}
 	case "DELETE /api/folder":
