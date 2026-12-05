@@ -2,6 +2,8 @@ package config
 
 import (
 	"fmt"
+	"net/url"
+	"path"
 	"strings"
 
 	mcpserver "github.com/mark3labs/mcp-go/server"
@@ -40,7 +42,17 @@ type StytchOAuthConfig struct {
 	MemberID       string `yaml:"member-id"`
 }
 
+// RESTOAuthConfig enables OAuth for the data REST API as a separate resource.
+// Issuer, JWKS and subject mapping are shared with OAuthConfig; MCP permissions
+// and audience overrides are deliberately not inherited.
+type RESTOAuthConfig struct {
+	Enabled  bool   `yaml:"enabled"`
+	Resource string `yaml:"resource"`
+}
+
 type OAuthConfig struct {
+	REST RESTOAuthConfig `yaml:"rest"`
+
 	Enabled              bool                      `yaml:"enabled" default:"false"`
 	Resource             string                    `yaml:"resource"`
 	AuthorizationServers []string                  `yaml:"authorization-servers"`
@@ -120,6 +132,18 @@ func (c *OAuthConfig) UnmarshalYAML(value *yaml.Node) error {
 }
 
 func (c OAuthConfig) Validate() error {
+	if c.REST.Enabled {
+		if !c.Enabled {
+			return fmt.Errorf("oauth.rest.enabled requires oauth.enabled")
+		}
+		u, err := url.Parse(c.REST.Resource)
+		if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || strings.TrimRight(u.Path, "/") == "" || path.Clean(u.Path) != strings.TrimRight(u.Path, "/") {
+			return fmt.Errorf("oauth.rest.resource must be an absolute HTTPS resource URL with a path and no credentials, query or fragment")
+		}
+		if mcpserver.ProtectedResourceMetadataPath(c.REST.Resource) == "/.well-known/oauth-protected-resource/api/mcp" || mcpserver.ProtectedResourceMetadataPath(c.REST.Resource) == mcpserver.ProtectedResourceMetadataPath(c.Resource) {
+			return fmt.Errorf("oauth.rest.resource must have a distinct metadata path from the MCP resource")
+		}
+	}
 	if !c.Enabled {
 		return nil
 	}

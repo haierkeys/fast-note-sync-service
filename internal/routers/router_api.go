@@ -93,7 +93,7 @@ func registerAPIRoutes(r *gin.Engine, appContainer *app.App, wss *pkgapp.Websock
 		// Auth routing group (authentication required)
 		// 需要认证的路由组
 		auth := api.Group("/")
-		auth.Use(middleware.UserAuthTokenWithConfig(cfg.Security.AuthTokenKey, appContainer.TokenService))
+		auth.Use(middleware.RESTOAuthWithConfig(cfg.OAuth, cfg.Security.AuthTokenKey, appContainer.TokenService, appContainer.UserRepo))
 		{
 			// Create share
 			// 创建分享

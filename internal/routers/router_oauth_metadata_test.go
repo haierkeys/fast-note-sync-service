@@ -114,3 +114,47 @@ func TestOAuthMetadataRoutes_Disabled(t *testing.T) {
 		t.Fatalf("status = %d, want 404", w.Code)
 	}
 }
+
+func TestOAuthMetadataRoutes_RESTResource(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	cfg := config.OAuthConfig{
+		Enabled: true, Resource: "https://notes.example/api/mcp",
+		REST:                 config.RESTOAuthConfig{Enabled: true, Resource: "https://notes.example/api"},
+		AuthorizationServers: []string{"https://issuer.example"}, JWKSURL: "https://issuer.example/jwks",
+		DefaultFNSScope: "p:mcp c:* f:*",
+	}
+	r := gin.New()
+	registerOAuthMetadataRoutesWithConfig(r, cfg)
+	for _, tt := range []struct {
+		path, resource string
+		count          int
+	}{
+		{"/.well-known/oauth-protected-resource/api", cfg.REST.Resource, 5},
+		{"/.well-known/oauth-protected-resource/api/mcp", cfg.Resource, 0},
+		{"/.well-known/oauth-protected-resource", cfg.Resource, 0},
+	} {
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, httptest.NewRequest("GET", tt.path, nil))
+		if w.Code != 200 {
+			t.Fatalf("%s: status %d: %s", tt.path, w.Code, w.Body.String())
+		}
+		var body struct {
+			Resource string   `json:"resource"`
+			Scopes   []string `json:"scopes_supported"`
+		}
+		if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil {
+			t.Fatal(err)
+		}
+		if body.Resource != tt.resource || len(body.Scopes) != tt.count {
+			t.Fatalf("%s: unexpected metadata %+v", tt.path, body)
+		}
+	}
+	cfg.REST.Enabled = false
+	r = gin.New()
+	registerOAuthMetadataRoutesWithConfig(r, cfg)
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, httptest.NewRequest("GET", "/.well-known/oauth-protected-resource/api", nil))
+	if w.Code != 404 {
+		t.Fatalf("disabled REST metadata: %d", w.Code)
+	}
+}

@@ -415,6 +415,11 @@ cloudflare:
 # OAuth 2.0 / OIDC 集成与认证服务配置
 # OAuth 2.0 / OIDC integration and authentication server configuration
 oauth:
+  # Optional generic REST OAuth resource. Existing FNS tokens remain supported.
+  # 与 MCP 资源分离；issuer、jwks-url、subject-mapping 复用下方配置。
+  rest:
+    enabled: false
+    resource: "" # e.g. https://notes.example.com/api
   # 是否开启 OAuth 认证
   # Whether to enable OAuth authentication
   enabled: false

@@ -18,6 +18,18 @@ func registerOAuthMetadataRoutesWithConfig(r *gin.Engine, cfg config.OAuthConfig
 		return
 	}
 
+	if cfg.REST.Enabled {
+		metadata := cfg.ProtectedResourceMetadata()
+		metadata.Resource = cfg.REST.Resource
+		metadata.ResourceName = "Fast Note Sync REST API"
+		// REST always enforces per-operation scopes, including when MCP uses a default FNS scope.
+		metadata.ScopesSupported = append([]string(nil), config.DefaultOAuthScopesSupported...)
+		restHandler := mcpserver.NewProtectedResourceMetadataHandler(metadata)
+		restPath := mcpserver.ProtectedResourceMetadataPath(cfg.REST.Resource)
+		if restPath != protectedResourceMetadataAPIPath && restPath != mcpserver.ProtectedResourceMetadataPath(cfg.Resource) {
+			r.Any(restPath, func(c *gin.Context) { restHandler.ServeHTTP(c.Writer, c.Request) })
+		}
+	}
 	handler := mcpserver.NewProtectedResourceMetadataHandler(cfg.ProtectedResourceMetadata())
 	ginHandler := func(c *gin.Context) {
 		handler.ServeHTTP(c.Writer, c.Request)

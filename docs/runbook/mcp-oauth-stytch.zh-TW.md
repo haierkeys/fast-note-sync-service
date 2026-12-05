@@ -10,7 +10,7 @@
 
 ## 當前實作目標
 
-當前 OAuth 實作的目標是 MCP 存取控制。
+本文介紹 MCP 存取控制。獨立啟用的 REST OAuth 資源與權限邊界請見 [REST API OAuth](rest-oauth.md)。
 
 當 `oauth.enabled` 為 `true` 時，`/api/mcp` 與 `/api/mcp/sse` 會成為支援 OAuth 的受保護資源：
 

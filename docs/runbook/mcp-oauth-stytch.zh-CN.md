@@ -10,7 +10,7 @@
 
 ## 当前实现目标
 
-当前 OAuth 实现的目标是 MCP 访问控制。
+本文介绍 MCP 访问控制。独立启用的 REST OAuth 资源及权限边界见 [REST API OAuth](rest-oauth.md)。
 
 当 `oauth.enabled` 为 `true` 时，`/api/mcp` 和 `/api/mcp/sse` 会成为支持 OAuth 的受保护资源：
 
