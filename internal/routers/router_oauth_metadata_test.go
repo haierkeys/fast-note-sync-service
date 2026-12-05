@@ -158,3 +158,32 @@ func TestOAuthMetadataRoutes_RESTResource(t *testing.T) {
 		t.Fatalf("disabled REST metadata: %d", w.Code)
 	}
 }
+
+func TestOAuthMetadataRoutes_RESTProxyPrefix(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	cfg := config.OAuthConfig{
+		Enabled: true, Resource: "https://notes.example/notes/api/mcp",
+		REST:   config.RESTOAuthConfig{Enabled: true, Resource: "https://notes.example/notes/api/"},
+		Issuer: "https://issuer.example", JWKSURL: "https://issuer.example/jwks",
+		AuthorizationServers: []string{"https://issuer.example"},
+	}
+	if err := cfg.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	r := gin.New()
+	registerOAuthMetadataRoutesWithConfig(r, cfg)
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, httptest.NewRequest("GET", "/.well-known/oauth-protected-resource/notes/api", nil))
+	if w.Code != http.StatusOK {
+		t.Fatalf("metadata status %d: %s", w.Code, w.Body.String())
+	}
+	var body struct {
+		Resource string `json:"resource"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil {
+		t.Fatal(err)
+	}
+	if body.Resource != cfg.REST.Resource {
+		t.Fatalf("resource = %q, want exact configured resource %q", body.Resource, cfg.REST.Resource)
+	}
+}

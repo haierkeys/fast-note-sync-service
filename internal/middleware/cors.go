@@ -47,6 +47,8 @@ func Cors(allowedOrigins []string, extApiUrl string) gin.HandlerFunc {
 
 		if allowedOrigin != "" {
 			c.Header("Access-Control-Allow-Origin", allowedOrigin)
+			// Browser OAuth clients must be able to read resource discovery challenges.
+			c.Header("Access-Control-Expose-Headers", "WWW-Authenticate")
 			// When Access-Control-Allow-Origin is *, Access-Control-Allow-Credentials cannot be true
 			// 当 Access-Control-Allow-Origin 为 * 时，Access-Control-Allow-Credentials 不能为 true
 			if allowedOrigin != "*" {

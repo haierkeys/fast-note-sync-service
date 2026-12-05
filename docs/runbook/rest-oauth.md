@@ -55,6 +55,10 @@ For the example above, REST metadata is published at:
 https://notes.example.com/.well-known/oauth-protected-resource/api
 ```
 
+Configure browser client origins in the existing server CORS allowlist. Allowed
+origins can read `WWW-Authenticate` through `Access-Control-Expose-Headers`;
+unlisted origins receive no cross-origin access grant.
+
 The generic and MCP metadata endpoints keep their existing behavior. A missing
 REST credential receives HTTP 401 with a `WWW-Authenticate: Bearer` challenge
 pointing to REST metadata. Clients obtain access tokens from the advertised
