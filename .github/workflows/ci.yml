@@ -26,7 +26,18 @@ jobs:
         with:
           go-version-file: go.mod
           cache: true
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Test authorization sidecar security boundaries
+        run: node --test oauth-sidecar/security.test.cjs
       - name: Test all packages
         run: go test -p 2 -timeout 10m ./...
       - name: Build service
         run: go build -p 2 -o "$RUNNER_TEMP/fast-note-sync-service" .
+      - name: Upload service binary
+        uses: actions/upload-artifact@v4
+        with:
+          name: fast-note-sync-service-linux-amd64
+          path: ${{ runner.temp }}/fast-note-sync-service
+          if-no-files-found: error

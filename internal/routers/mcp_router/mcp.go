@@ -128,6 +128,9 @@ func (h *MCPHandler) HandleSSE(c *gin.Context) {
 	if scope, ok := c.Get("scope"); ok {
 		ctx = context.WithValue(ctx, "scope", scope)
 	}
+	if scopes, ok := c.Get("oauth_scopes"); ok {
+		ctx = context.WithValue(ctx, "oauth_scopes", scopes)
+	}
 	if vaults, ok := c.Get("vaults"); ok {
 		ctx = context.WithValue(ctx, "vaults", vaults)
 	}
@@ -181,6 +184,11 @@ func (h *MCPHandler) config() *app.AppConfig {
 }
 
 func contextWithMCPRequestInfo(ctx context.Context, r *http.Request, cfg *app.AppConfig) context.Context {
+	for _, key := range []string{"scope", "vaults", "oauth_scopes"} {
+		if value := r.Context().Value(key); value != nil {
+			ctx = context.WithValue(ctx, key, value)
+		}
+	}
 	var oauthCfg = configlessOAuthDefaults()
 	if cfg != nil {
 		oauthCfg = cfg.OAuth
@@ -243,6 +251,9 @@ func (h *MCPHandler) HandleMessage(c *gin.Context) {
 	if scope, ok := c.Get("scope"); ok {
 		ctx = context.WithValue(ctx, "scope", scope)
 	}
+	if scopes, ok := c.Get("oauth_scopes"); ok {
+		ctx = context.WithValue(ctx, "oauth_scopes", scopes)
+	}
 	if vaults, ok := c.Get("vaults"); ok {
 		ctx = context.WithValue(ctx, "vaults", vaults)
 	}
@@ -277,6 +288,9 @@ func (h *MCPHandler) HandleStreamableHTTP(c *gin.Context) {
 	ctx := context.WithValue(c.Request.Context(), "uid", uid)
 	if scope, ok := c.Get("scope"); ok {
 		ctx = context.WithValue(ctx, "scope", scope)
+	}
+	if scopes, ok := c.Get("oauth_scopes"); ok {
+		ctx = context.WithValue(ctx, "oauth_scopes", scopes)
 	}
 	if vaults, ok := c.Get("vaults"); ok {
 		ctx = context.WithValue(ctx, "vaults", vaults)

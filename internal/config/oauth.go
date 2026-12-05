@@ -140,6 +140,9 @@ func (c OAuthConfig) Validate() error {
 		if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || strings.TrimRight(u.Path, "/") == "" || path.Clean(u.Path) != strings.TrimRight(u.Path, "/") {
 			return fmt.Errorf("oauth.rest.resource must be an absolute HTTPS resource URL with a path and no credentials, query or fragment")
 		}
+		if len(c.Audience) > 0 && c.Audience[0] == c.REST.Resource {
+			return fmt.Errorf("oauth.audience must not use the REST resource as the MCP audience")
+		}
 		if mcpserver.ProtectedResourceMetadataPath(c.REST.Resource) == "/.well-known/oauth-protected-resource/api/mcp" || mcpserver.ProtectedResourceMetadataPath(c.REST.Resource) == mcpserver.ProtectedResourceMetadataPath(c.Resource) {
 			return fmt.Errorf("oauth.rest.resource must have a distinct metadata path from the MCP resource")
 		}
@@ -191,9 +194,6 @@ func (c OAuthConfig) Validate() error {
 
 func (c OAuthConfig) ProtectedResourceMetadata() mcpserver.ProtectedResourceMetadataConfig {
 	scopesSupported := c.ScopesSupported
-	if strings.TrimSpace(c.DefaultFNSScope) != "" {
-		scopesSupported = nil
-	}
 	return mcpserver.ProtectedResourceMetadataConfig{
 		Resource:               c.Resource,
 		AuthorizationServers:   append([]string(nil), c.AuthorizationServers...),

@@ -170,3 +170,15 @@ func TestRequiredOAuthScopes_UsesConfiguredScopesWithoutDefaultFNSScope(t *testi
 
 	assert.Equal(t, []string{"notes:read"}, got)
 }
+
+func TestConstrainedMCPScope(t *testing.T) {
+	scope, err := constrainedMCPScope("ChatGPT", []string{"notes:read"}, "p:mcp c:* f:*")
+	require.NoError(t, err)
+	assert.True(t, pkgapp.VerifyPermissions(scope, "mcp", "ChatGPT", "note_r"))
+	assert.False(t, pkgapp.VerifyPermissions(scope, "mcp", "ChatGPT", "note_w"))
+	_, err = constrainedMCPScope("ChatGPT", []string{"notes:write"}, "p:mcp c:* f:*")
+	require.Error(t, err)
+	scope, err = constrainedMCPScope("ChatGPT", []string{"notes:read", "notes:write"}, "p:mcp c:* f:note_r")
+	require.NoError(t, err)
+	assert.False(t, pkgapp.VerifyPermissions(scope, "mcp", "ChatGPT", "note_w"))
+}

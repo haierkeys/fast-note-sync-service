@@ -13,6 +13,9 @@ func TestRESTOAuthConfig(t *testing.T) {
 		t.Run(resource, func(t *testing.T) { cfg := valid; cfg.REST.Resource = resource; require.Error(t, cfg.Validate()) })
 	}
 	cfg := valid
+	cfg.Audience = []string{valid.REST.Resource}
+	require.Error(t, cfg.Validate())
+	cfg = valid
 	cfg.Enabled = false
 	require.Error(t, cfg.Validate())
 	cfg = OAuthConfig{}

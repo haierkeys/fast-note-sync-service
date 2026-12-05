@@ -9,6 +9,7 @@ import (
 	"math/big"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"testing"
 	"time"
 
@@ -159,4 +160,20 @@ func testJWKS(kid string, key *rsa.PublicKey) string {
 	n := base64.RawURLEncoding.EncodeToString(key.N.Bytes())
 	e := base64.RawURLEncoding.EncodeToString(big.NewInt(int64(key.E)).Bytes())
 	return `{"keys":[{"kty":"RSA","use":"sig","kid":"` + kid + `","alg":"RS256","n":"` + n + `","e":"` + e + `"}]}`
+}
+
+func TestExtractScopesDoesNotMergeClaims(t *testing.T) {
+	cases := []struct {
+		claims jwt.MapClaims
+		want   []string
+	}{
+		{jwt.MapClaims{"scope": "notes:read", "permissions": []string{"notes:write"}}, []string{"notes:read"}},
+		{jwt.MapClaims{"scope": "", "scp": "notes:write"}, nil},
+		{jwt.MapClaims{"scp": "notes:read", "permissions": "notes:write"}, []string{"notes:read"}},
+	}
+	for _, tc := range cases {
+		if got := extractScopes(tc.claims); !reflect.DeepEqual(got, tc.want) {
+			t.Fatalf("got %v want %v", got, tc.want)
+		}
+	}
 }

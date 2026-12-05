@@ -89,3 +89,12 @@ func TestSubjectMapper_emailOrFixedUIDFallsBackWhenEmailMissing(t *testing.T) {
 		t.Fatalf("Map() uid = %d, want 8", uid)
 	}
 }
+
+func TestSubjectMapperDoesNotFallbackOnRepositoryFailure(t *testing.T) {
+	failure := errors.New("database unavailable")
+	mapper := NewSubjectMapper(&fakeUserByEmailRepository{err: failure}, SubjectMapperConfig{Mode: SubjectMapperModeEmailOrFixedUID, FixedUID: 8})
+	_, err := mapper.Map(context.Background(), map[string]interface{}{"email": "user@example.com"})
+	if !errors.Is(err, failure) {
+		t.Fatalf("error = %v, want database failure", err)
+	}
+}

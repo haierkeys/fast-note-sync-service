@@ -74,6 +74,16 @@ func RESTOAuthWithConfig(cfg config.OAuthConfig, secretKey string, tokens servic
 	}
 }
 
+// RESTOAuthHasScope allows static-token requests and enforces delegated scopes for OAuth.
+func RESTOAuthHasScope(c *gin.Context, required ...string) bool {
+	value, exists := c.Get("oauth_scopes")
+	if !exists {
+		return true
+	}
+	scopes, ok := value.([]string)
+	return ok && hasRESTOAuthScopes(scopes, required)
+}
+
 func hasRESTOAuthScopes(granted, required []string) bool {
 	set := make(map[string]bool, len(granted))
 	for _, scope := range granted {
