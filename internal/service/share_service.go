@@ -896,10 +896,21 @@ func (s *shareService) GetSharedNote(ctx context.Context, shareToken string, not
 // The web viewer accepts both raw vault paths (private notes) and these URLs
 // (shared notes), so the same drawing parser works in both modes.
 //
+// Only the Embedded Files section is touched. Matching the whole note would
+// allow prose or code samples like `12345678: [[secret.png]]` to add unrelated
+// files to the share resources.
+//
 // rewriteExcalidrawEmbeddedFiles 将 Excalidraw 笔记 "## Embedded Files" 段中的
-// [[vault/path]] 替换为带授权信息的分享 URL；Web 查看器同时支持原始路径和 URL。
+// [[vault/path]] 替换为带授权信息的分享 URL；只处理该段，避免正文/代码块中的
+// 相似行被误认为嵌入文件而扩大分享范围。
 func rewriteExcalidrawEmbeddedFiles(content string, fileRefs map[string]*domain.File, shareToken, password string) string {
-	return excalidrawEmbeddedFileRegex.ReplaceAllStringFunc(content, func(match string) string {
+	start, end, ok := findExcalidrawEmbeddedFilesSection(content)
+	if !ok || start >= end {
+		return content
+	}
+
+	body := content[start:end]
+	rewritten := excalidrawEmbeddedFileRegex.ReplaceAllStringFunc(body, func(match string) string {
 		sub := excalidrawEmbeddedFileRegex.FindStringSubmatch(match)
 		if len(sub) < 2 {
 			return match
@@ -914,6 +925,77 @@ func rewriteExcalidrawEmbeddedFiles(content string, fileRefs map[string]*domain.
 		id := strings.TrimSpace(strings.SplitN(match, ":", 2)[0])
 		return id + ": " + buildSharedFileAPIURL(file.ID, shareToken, password)
 	})
+	if rewritten == body {
+		return content
+	}
+	return content[:start] + rewritten + content[end:]
+}
+
+// findExcalidrawEmbeddedFilesSection returns the byte range of the body of the
+// first "Embedded Files" heading, excluding the heading line itself.
+func findExcalidrawEmbeddedFilesSection(content string) (start, end int, ok bool) {
+	offset := 0
+	inSection := false
+
+	for _, line := range strings.SplitAfter(content, "\n") {
+		lineStart := offset
+		offset += len(line)
+
+		text, isHeading := excalidrawHeadingText(line)
+		if !isHeading {
+			continue
+		}
+
+		if !inSection {
+			if strings.EqualFold(text, "Embedded Files") {
+				inSection = true
+				start = offset
+			}
+			continue
+		}
+
+		return start, lineStart, true
+	}
+
+	if inSection {
+		return start, len(content), true
+	}
+	return 0, 0, false
+}
+
+func excalidrawHeadingText(line string) (string, bool) {
+	text := strings.TrimSpace(line)
+	level := 0
+	for level < len(text) && text[level] == '#' {
+		level++
+	}
+	if level < 1 || level > 3 {
+		return "", false
+	}
+	if level < len(text) && text[level] != ' ' && text[level] != '\t' {
+		return "", false
+	}
+	return strings.TrimSpace(text[level:]), true
+}
+
+func extractExcalidrawEmbeddedFileRefs(content string) []string {
+	start, end, ok := findExcalidrawEmbeddedFilesSection(content)
+	if !ok || start >= end {
+		return nil
+	}
+
+	body := content[start:end]
+	refs := make([]string, 0)
+	for _, match := range excalidrawEmbeddedFileRegex.FindAllStringSubmatch(body, -1) {
+		if len(match) < 2 {
+			continue
+		}
+		ref := extractObsidianEmbedPath(match[1])
+		if ref != "" {
+			refs = append(refs, ref)
+		}
+	}
+	return refs
 }
 
 func (s *shareService) resolveSharedNoteFiles(ctx context.Context, uid int64, vaultID int64, notePath string, content string) (map[string]*domain.File, error) {
@@ -978,11 +1060,7 @@ func extractSharedNoteFileRefs(content string) []string {
 		refs = append(refs, ref)
 	}
 
-	for _, match := range excalidrawEmbeddedFileRegex.FindAllStringSubmatch(content, -1) {
-		if len(match) < 2 {
-			continue
-		}
-		ref := extractObsidianEmbedPath(match[1])
+	for _, ref := range extractExcalidrawEmbeddedFileRefs(content) {
 		if ref == "" || !isLocalSharePath(ref) {
 			continue
 		}
@@ -1227,11 +1305,13 @@ func rewriteHTMLMediaSources(content string, re *regexp.Regexp, tagName string, 
 }
 
 func buildSharedFileAPIURL(fileID int64, shareToken string, password string) string {
-	apiURL := "/api/share/file?id=" + strconv.FormatInt(fileID, 10) + "&share_token=" + shareToken
+	params := url.Values{}
+	params.Set("id", strconv.FormatInt(fileID, 10))
+	params.Set("share_token", shareToken)
 	if password != "" {
-		apiURL += "&password=" + password
+		params.Set("password", password)
 	}
-	return apiURL
+	return "/api/share/file?" + params.Encode()
 }
 
 func mergeShareFileResources(resources map[string][]string, fileRefs map[string]*domain.File) (map[string][]string, bool) {
