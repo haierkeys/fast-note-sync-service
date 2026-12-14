@@ -1896,12 +1896,18 @@ func (w *WebsocketServer) BroadcastToUser(uid int64, code *code.Code, action str
 		if uc.conn == nil {
 			continue
 		}
-		if err := b.Broadcast(uc.conn); err != nil {
-			if uc.failCount.Add(1) == 4 {
-				uc.conn.WriteClose(1000, []byte("broadcast failed"))
+		client := uc
+		handleResult := func(err error) {
+			if err != nil {
+				if client.failCount.Add(1) == 4 {
+					client.conn.WriteClose(1000, []byte("broadcast failed"))
+				}
+			} else {
+				client.failCount.Store(0)
 			}
-		} else {
-			uc.failCount.Store(0)
+		}
+		if err := b.Broadcast(client.conn, handleResult); err != nil {
+			handleResult(err)
 		}
 	}
 }
