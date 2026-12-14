@@ -64,3 +64,21 @@ server:
 	require.NoError(t, err)
 	require.True(t, cfg.Server.MCPDisableLocalhostProtection)
 }
+
+func TestLoadConfigHttpfsIsEnableDefaultsFalseAndRespectsTrue(t *testing.T) {
+	defaultPath := filepath.Join(t.TempDir(), "default.yaml")
+	require.NoError(t, os.WriteFile(defaultPath, []byte("{}\n"), 0644))
+
+	defaultCfg, _, err := LoadConfig(defaultPath)
+	require.NoError(t, err)
+	require.NotNil(t, defaultCfg.Storage.LocalFS.HttpfsIsEnable)
+	require.False(t, *defaultCfg.Storage.LocalFS.HttpfsIsEnable)
+
+	enabledPath := filepath.Join(t.TempDir(), "enabled.yaml")
+	require.NoError(t, os.WriteFile(enabledPath, []byte("storage:\n  local-fs:\n    httpfs-is-enable: true\n"), 0644))
+
+	enabledCfg, _, err := LoadConfig(enabledPath)
+	require.NoError(t, err)
+	require.NotNil(t, enabledCfg.Storage.LocalFS.HttpfsIsEnable)
+	require.True(t, *enabledCfg.Storage.LocalFS.HttpfsIsEnable)
+}

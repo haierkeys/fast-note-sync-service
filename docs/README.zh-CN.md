@@ -204,7 +204,7 @@ docker compose up -d
 1.  **访问管理面板**：
     在浏览器打开 `http://{服务器IP}:9000`。
 2.  **初始化设置**：
-    首次访问需注册账号。*(如需关闭注册功能，请在配置文件中设置 `user.register-is-enable: false`)*
+    首次访问需注册账号。*(安全提示：若服务暴露在公网，请在完成首个账号注册后，立即在配置文件 `config.yaml` 中设置 `user.register-is-enable: false` 关闭公开注册，并将 `user.admin-uid` 设置为您的管理员 UID（例如 `1`）；设置 `admin-uid > 0` 后，本地文件系统备份 `localfs` 也将仅限管理员使用。)*
 3.  **配置客户端**：
     登录管理面板，点击 **“复制 API 配置”**。
 4.  **连接 Obsidian**：

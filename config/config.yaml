@@ -326,10 +326,14 @@ log:
 
 user:
   # 是否开启用户注册功能
+  # 安全提示：公网部署请在完成首个账号注册后设为 false，避免任意访客注册账号。
   # Whether to enable user registration
+  # Security warning: for public deployments, set this to false after creating your initial account to prevent unauthorized sign-ups.
   register-is-enable: true
-  # 管理员 UID。0 表示任何用户都不能作为超级管理员或是未指定。
-  # Administrator UID. 0 means no user is designated or restricted.
+  # 管理员 UID。0 表示未指定管理员限制（所有已登录用户均可访问管理接口与 local-fs）；
+  # 公网或多用户部署强烈建议设置为您的管理员 UID（例如 1），设置后 local-fs 也将仅限管理员使用。
+  # Administrator UID. 0 means no admin restriction (all logged-in users have admin privileges and can use local-fs);
+  # for public or multi-user deployments, strongly set this to your admin UID (e.g., 1), which also restricts local-fs to the admin user.
   admin-uid: 0
 
 tracer:
@@ -359,9 +363,9 @@ storage:
     # 是否启用本地文件系统存储
     # Whether to enable local file system storage
     is-enable: false
-    # 是否启用 HTTP 文件服务 (用于提供文件的 HTTP 直接访问)
-    # Whether to enable HTTP file server for direct access
-    httpfs-is-enable: true
+    # 是否启用 HTTP 文件服务 (默认 false。警告：开启后将在无鉴权下直接通过 HTTP 暴露 save-path 目录！)
+    # Whether to enable HTTP file server (default false. Warning: enabling exposes save-path over HTTP without authentication!)
+    httpfs-is-enable: false
     # 文件保存路径
     # Directory path for saved files
     save-path: "storage/uploads"

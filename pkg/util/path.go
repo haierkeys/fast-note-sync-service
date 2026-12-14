@@ -3,11 +3,15 @@
 package util
 
 import (
+	"errors"
+	"fmt"
 	"io"
 	"net/url"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
+	"unicode"
 )
 
 // ApplyDefaultFolder applies default folder prefix
@@ -59,29 +63,171 @@ func GeneratePathVariations(path string) []string {
 	return variations
 }
 
+// ValidateSafeRelPath checks whether rel is a safe relative POSIX-style path without traversal.
+// It rejects empty paths, null bytes, backslashes, leading slashes, Windows volume prefixes,
+// standalone ".", and any ".." path segment, while allowing legitimate filenames like "foo..bar.md"
+// or "100%完成.md".
+// ValidateSafeRelPath 检查 rel 是否为安全的相对路径（无目录穿越）。
+// 会拒绝空路径、空字节、反斜杠、前导斜杠、Windows 盘符前缀、单独的 "." 以及任意 ".." 路径段，
+// 同时允许诸如 "foo..bar.md" 或 "100%完成.md" 等合法文件名。
+func ValidateSafeRelPath(rel string) bool {
+	if rel == "" || strings.ContainsRune(rel, '\x00') {
+		return false
+	}
+	// Reject backslashes on all platforms to prevent Windows-style traversal.
+	// 在所有平台上都拒绝反斜杠，防止 Windows 风格的路径穿越。
+	if strings.ContainsRune(rel, '\\') {
+		return false
+	}
+	if strings.HasPrefix(rel, "/") || filepath.VolumeName(rel) != "" {
+		return false
+	}
+	// Reject any ".." segment before cleaning so inputs like "a/../b" or "../x" are rejected explicitly.
+	// 在清理前拒绝任何 ".." 路径段，显式拦截 "a/../b" 或 "../x" 等输入。
+	for _, seg := range strings.Split(rel, "/") {
+		if seg == ".." {
+			return false
+		}
+	}
+	cleaned := path.Clean(rel)
+	if cleaned == "." || cleaned == ".." || strings.HasPrefix(cleaned, "/") {
+		return false
+	}
+	return true
+}
+
+// ValidateVaultName checks whether a vault name is safe and contains no path separators or traversal elements.
+// ValidateVaultName 检查笔记库名称是否安全，不允许包含路径分隔符或目录穿越元素。
+func ValidateVaultName(name string) bool {
+	if strings.TrimSpace(name) == "" || strings.ContainsRune(name, '\x00') {
+		return false
+	}
+	if name == "." || name == ".." {
+		return false
+	}
+	if strings.ContainsAny(name, `/\`) || strings.Contains(name, "..") {
+		return false
+	}
+	if filepath.VolumeName(name) != "" {
+		return false
+	}
+	return true
+}
+
+// SafeJoin resolves rel strictly beneath baseDir, defending against path traversal and symlink escapes.
+// SafeJoin 将 rel 严格解析在 baseDir 目录之内，防止路径穿越和符号链接逃逸。
+func SafeJoin(baseDir, rel string) (string, error) {
+	if strings.TrimSpace(baseDir) == "" {
+		return "", errors.New("base directory cannot be empty")
+	}
+	if !ValidateSafeRelPath(rel) {
+		return "", fmt.Errorf("unsafe relative path: %q", rel)
+	}
+
+	absBase, err := filepath.Abs(baseDir)
+	if err != nil {
+		return "", fmt.Errorf("resolve base directory: %w", err)
+	}
+	cleanedRel := path.Clean(rel)
+	absTarget, err := filepath.Abs(filepath.Join(absBase, filepath.FromSlash(cleanedRel)))
+	if err != nil {
+		return "", fmt.Errorf("resolve target path: %w", err)
+	}
+
+	if !isWithinBase(absBase, absTarget) {
+		return "", fmt.Errorf("path %q escapes base directory", rel)
+	}
+
+	// Resolve symlinks on nearest existing ancestors to prevent symlink escape.
+	// 解析最近已存在祖先目录的符号链接，防止通过符号链接逃逸出基准目录。
+	realBase, err := evalExistingAncestor(absBase)
+	if err != nil {
+		return "", fmt.Errorf("resolve base symlinks: %w", err)
+	}
+	realTargetAncestor, err := evalExistingAncestor(absTarget)
+	if err != nil {
+		return "", fmt.Errorf("resolve target symlinks: %w", err)
+	}
+	if realTargetAncestor != realBase && !isWithinBase(realBase, realTargetAncestor) {
+		return "", fmt.Errorf("path %q escapes base directory via symlink", rel)
+	}
+
+	return absTarget, nil
+}
+
+// isWithinBase checks whether target is strictly inside baseDir (excluding baseDir itself).
+// isWithinBase 检查 target 是否严格位于 baseDir 内部（不包含 baseDir 本身）。
+func isWithinBase(baseDir, target string) bool {
+	relCheck, err := filepath.Rel(baseDir, target)
+	if err != nil {
+		return false
+	}
+	if relCheck == "." || relCheck == ".." || strings.HasPrefix(relCheck, ".."+string(filepath.Separator)) {
+		return false
+	}
+	return true
+}
+
+// evalExistingAncestor walks up path p until an existing filesystem entry is found,
+// resolves symlinks on that entry, and re-attaches the non-existing suffix.
+// evalExistingAncestor 沿路径 p 向上查找最近存在的目录/文件，解析其符号链接后再拼回未创建的后缀。
+func evalExistingAncestor(p string) (string, error) {
+	cur := filepath.Clean(p)
+	var tail []string
+	for {
+		resolved, err := filepath.EvalSymlinks(cur)
+		if err == nil {
+			for i := len(tail) - 1; i >= 0; i-- {
+				resolved = filepath.Join(resolved, tail[i])
+			}
+			return resolved, nil
+		}
+		if !os.IsNotExist(err) {
+			return "", err
+		}
+		parent := filepath.Dir(cur)
+		if parent == cur {
+			return cur, nil
+		}
+		tail = append(tail, filepath.Base(cur))
+		cur = parent
+	}
+}
+
+// SanitizeFilenameComponent sanitizes a string so it is safe to embed as part of a single filename.
+// SanitizeFilenameComponent 清洗字符串，使其可安全地作为单个文件名的一部分使用。
+func SanitizeFilenameComponent(name string) string {
+	var b strings.Builder
+	b.Grow(len(name))
+	for _, r := range name {
+		if r == '/' || r == '\\' || r == '\x00' || unicode.IsControl(r) {
+			b.WriteByte('_')
+			continue
+		}
+		b.WriteRune(r)
+	}
+	cleaned := strings.ReplaceAll(b.String(), "..", "_")
+	cleaned = strings.Trim(cleaned, "._ ")
+	if cleaned == "" {
+		return "unnamed"
+	}
+	return cleaned
+}
+
 // ValidatePath checks if a path is safe (no directory traversal).
 // Returns true if the path is valid, false if it contains "..", is absolute, or contains null bytes.
 // ValidatePath 检查路径是否安全（无目录遍历）。
 // 如果路径有效则返回 true，如果包含 ".."、是绝对路径或包含空字节则返回 false。
-func ValidatePath(path string) bool {
-	if path == "" {
+func ValidatePath(p string) bool {
+	if !ValidateSafeRelPath(p) {
 		return false
 	}
-	if strings.Contains(path, "\x00") {
-		return false
+	if decoded, err := url.PathUnescape(p); err == nil && decoded != p {
+		if !ValidateSafeRelPath(decoded) {
+			return false
+		}
 	}
-	decoded, err := url.QueryUnescape(path)
-	if err != nil {
-		return false
-	}
-	if decoded != path {
-		path = decoded
-	}
-	if filepath.IsAbs(path) {
-		return false
-	}
-	cleaned := filepath.Clean(path)
-	return !strings.Contains(cleaned, "..") && !strings.HasPrefix(cleaned, "/")
+	return true
 }
 
 // NormalizePath normalizes path for cross-platform compatibility.

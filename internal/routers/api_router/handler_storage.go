@@ -132,8 +132,9 @@ func (h *StorageHandler) Delete(c *gin.Context) {
 // @Router /api/storage/enabled_types [get]
 func (h *StorageHandler) EnabledTypes(c *gin.Context) {
 	response := pkgapp.NewResponse(c)
+	uid := pkgapp.GetUID(c)
 
-	types, err := h.App.StorageService.GetEnabledTypes()
+	types, err := h.App.StorageService.GetEnabledTypes(uid)
 	if err != nil {
 		h.logError(c.Request.Context(), "StorageHandler.EnabledTypes", err)
 		apperrors.ErrorResponse(c, err)
@@ -165,7 +166,13 @@ func (h *StorageHandler) Validate(c *gin.Context) {
 		return
 	}
 
-	err := h.App.StorageService.Validate(c.Request.Context(), params)
+	uid := pkgapp.GetUID(c)
+	if uid == 0 {
+		response.ToResponse(code.ErrorNotUserAuthToken)
+		return
+	}
+
+	err := h.App.StorageService.Validate(c.Request.Context(), uid, params)
 	if err != nil {
 		h.logError(c.Request.Context(), "StorageHandler.Validate", err)
 		apperrors.ErrorResponse(c, err)

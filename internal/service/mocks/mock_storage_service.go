@@ -49,15 +49,15 @@ func (m *MockStorageService) Delete(ctx context.Context, uid int64, id int64) er
 	return args.Error(0)
 }
 
-func (m *MockStorageService) GetEnabledTypes() ([]string, error) {
-	args := m.Called()
+func (m *MockStorageService) GetEnabledTypes(uid int64) ([]string, error) {
+	args := m.Called(uid)
 	if v := args.Get(0); v != nil {
 		return v.([]string), args.Error(1)
 	}
 	return nil, args.Error(1)
 }
 
-func (m *MockStorageService) Validate(ctx context.Context, req *dto.StoragePostRequest) error {
-	args := m.Called(ctx, req)
+func (m *MockStorageService) Validate(ctx context.Context, uid int64, req *dto.StoragePostRequest) error {
+	args := m.Called(ctx, uid, req)
 	return args.Error(0)
 }

@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/url"
 	"os"
+	stdpath "path"
 	"path/filepath"
 	"runtime"
 	"runtime/debug"
@@ -28,6 +29,7 @@ import (
 	"github.com/haierkeys/fast-note-sync-service/pkg/code"
 	"github.com/haierkeys/fast-note-sync-service/pkg/safego"
 	"github.com/haierkeys/fast-note-sync-service/pkg/timex"
+	"github.com/haierkeys/fast-note-sync-service/pkg/util"
 	"go.uber.org/zap"
 	"gorm.io/gorm"
 )
@@ -933,6 +935,21 @@ func (s *gitSyncService) mirrorSettingsToWorkspace(ctx context.Context, conf *do
 	return actuallyChanged, nil
 }
 
+// safeWorkspacePath ensures relPath resolves strictly inside wsPath and never touches .git metadata/hooks.
+// safeWorkspacePath 确保 relPath 严格解析在 wsPath 目录内，且禁止写入或删除 .git 元数据/钩子目录。
+func safeWorkspacePath(wsPath, relPath string) (string, error) {
+	fullPath, err := util.SafeJoin(wsPath, relPath)
+	if err != nil {
+		return "", fmt.Errorf("unsafe workspace path %q: %w", relPath, err)
+	}
+	cleaned := stdpath.Clean(relPath)
+	firstSeg := strings.SplitN(cleaned, "/", 2)[0]
+	if strings.EqualFold(firstSeg, ".git") {
+		return "", fmt.Errorf("refusing to access .git path %q", relPath)
+	}
+	return fullPath, nil
+}
+
 func (s *gitSyncService) processSettingsBatch(settings []*domain.Setting, conf *domain.GitSyncConfig, wsPath string) (bool, error) {
 	var actuallyChanged bool
 
@@ -954,7 +971,10 @@ func (s *gitSyncService) processSettingsBatch(settings []*domain.Setting, conf *
 			continue
 		}
 
-		fullPath := filepath.Join(wsPath, st.Path)
+		fullPath, err := safeWorkspacePath(wsPath, st.Path)
+		if err != nil {
+			return false, err
+		}
 
 		if st.Action == domain.SettingActionDelete {
 			if _, err := os.Stat(fullPath); err == nil {
@@ -998,7 +1018,10 @@ func (s *gitSyncService) processNotesBatch(notes []*domain.Note, wsPath string) 
 		if filepath.Ext(targetPath) == "" {
 			targetPath += ".md"
 		}
-		fullPath := filepath.Join(wsPath, targetPath)
+		fullPath, err := safeWorkspacePath(wsPath, targetPath)
+		if err != nil {
+			return false, err
+		}
 
 		if n.Action == domain.NoteActionDelete {
 			if _, err := os.Stat(fullPath); err == nil {
@@ -1040,7 +1063,10 @@ func (s *gitSyncService) processFilesBatch(files []*domain.File, conf *domain.Gi
 	var actuallyChanged bool
 
 	for _, f := range files {
-		fullPath := filepath.Join(wsPath, f.Path)
+		fullPath, err := safeWorkspacePath(wsPath, f.Path)
+		if err != nil {
+			return false, err
+		}
 
 		if f.Action == domain.FileActionDelete {
 			if _, err := os.Stat(fullPath); err == nil {

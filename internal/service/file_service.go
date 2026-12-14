@@ -238,6 +238,9 @@ func (s *fileService) UpdateCheck(ctx context.Context, uid int64, params *dto.Fi
 // UpdateOrCreate creates or modifies a file
 // UpdateOrCreate 创建或修改文件
 func (s *fileService) UpdateOrCreate(ctx context.Context, uid int64, params *dto.FileUpdateRequest, mtimeCheck bool) (bool, *dto.FileDTO, error) {
+	if !util.ValidateSafeRelPath(params.Path) {
+		return false, nil, code.ErrorInvalidPath
+	}
 	// Use VaultService.MustGetID to retrieve VaultID
 	// Use VaultService.MustGetID to retrieve VaultID
 	// 使用 VaultService.MustGetID 获取 VaultID
@@ -798,6 +801,12 @@ func (s *fileService) UploadComplete(ctx context.Context, uid int64, params *dto
 // Rename renames a file
 // Rename 重命名文件
 func (s *fileService) Rename(ctx context.Context, uid int64, params *dto.FileRenameRequest) (*dto.FileDTO, *dto.FileDTO, error) {
+	if !util.ValidateSafeRelPath(params.Path) {
+		return nil, nil, code.ErrorInvalidPath
+	}
+	if params.OldPath != "" && !util.ValidateSafeRelPath(params.OldPath) {
+		return nil, nil, code.ErrorInvalidPath
+	}
 	vaultID, err := s.vaultService.MustGetID(ctx, uid, params.Vault)
 	if err != nil {
 		return nil, nil, err

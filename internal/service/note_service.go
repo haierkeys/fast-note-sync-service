@@ -357,6 +357,9 @@ func (s *noteService) evalUpdateCheck(ctx context.Context, uid int64, note *doma
 // ModifyOrCreate 创建或修改笔记。existingNote 为可选的已查到的 note（例如来自同一 pathHash 的
 // UpdateCheckWithNote），复用以避免重复查询。
 func (s *noteService) ModifyOrCreate(ctx context.Context, uid int64, params *dto.NoteModifyOrCreateRequest, mtimeCheck bool, existingNote ...*domain.Note) (bool, *dto.NoteDTO, error) {
+	if !util.ValidateSafeRelPath(params.Path) {
+		return false, nil, code.ErrorInvalidPath
+	}
 	// Use VaultService.MustGetID to retrieve VaultID
 	// 使用 VaultService.MustGetID 获取 VaultID
 	vaultID, err := s.vaultService.MustGetID(ctx, uid, params.Vault)
@@ -651,6 +654,12 @@ func (s *noteService) Restore(ctx context.Context, uid int64, params *dto.NoteRe
 // Rename renames a note
 // Rename 重命名笔记
 func (s *noteService) Rename(ctx context.Context, uid int64, params *dto.NoteRenameRequest) (*dto.NoteDTO, *dto.NoteDTO, error) {
+	if !util.ValidateSafeRelPath(params.Path) {
+		return nil, nil, code.ErrorInvalidPath
+	}
+	if params.OldPath != "" && !util.ValidateSafeRelPath(params.OldPath) {
+		return nil, nil, code.ErrorInvalidPath
+	}
 	vaultID, err := s.vaultService.MustGetID(ctx, uid, params.Vault)
 	if err != nil {
 		return nil, nil, err

@@ -204,7 +204,7 @@ Download the latest version for your system from [Releases](https://github.com/h
 1.  **Access Admin Panel**:
     Open `http://{Server_IP}:9000` in your browser.
 2.  **Initial Setup**:
-    Register an account on your first visit. *(To disable registration, set `user.register-is-enable: false` in the configuration file)*
+    Register an account on your first visit. *(Security notice: If your instance is exposed to the public internet, immediately set `user.register-is-enable: false` and configure `user.admin-uid` to your account's UID, e.g. `1`, in `config.yaml` after creating your initial account. When `admin-uid > 0`, local filesystem backup `localfs` is also restricted to the admin user.)*
 3.  **Configure Client**:
     Log in to the admin panel and click **"Copy API Config"**.
 4.  **Connect to Obsidian**:

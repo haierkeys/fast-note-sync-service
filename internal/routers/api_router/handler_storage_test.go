@@ -113,7 +113,7 @@ func TestStorageHandler_EnabledTypes_Success(t *testing.T) {
 	mockSvc := new(svcmocks.MockStorageService)
 	mockData := []string{"localfs", "s3"}
 
-	mockSvc.On("GetEnabledTypes").Return(mockData, nil)
+	mockSvc.On("GetEnabledTypes", int64(1)).Return(mockData, nil)
 
 	handler := newTestStorageHandler(mockSvc)
 	c, w := newStorageTestContext("GET", "/api/storage/enabled_types", "", 1)
@@ -128,7 +128,7 @@ func TestStorageHandler_EnabledTypes_Success(t *testing.T) {
 func TestStorageHandler_Validate_Success(t *testing.T) {
 	mockSvc := new(svcmocks.MockStorageService)
 
-	mockSvc.On("Validate", mock.Anything, mock.AnythingOfType("*dto.StoragePostRequest")).Return(nil)
+	mockSvc.On("Validate", mock.Anything, int64(1), mock.AnythingOfType("*dto.StoragePostRequest")).Return(nil)
 
 	handler := newTestStorageHandler(mockSvc)
 	body := `{"type":"localfs", "accessUrlPrefix":"http://cdn"}`

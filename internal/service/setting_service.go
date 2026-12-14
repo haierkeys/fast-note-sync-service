@@ -201,6 +201,9 @@ func (s *settingService) ModifyCheck(ctx context.Context, uid int64, params *dto
 // ModifyOrCreate creates or modifies configuration
 // ModifyOrCreate 创建或修改配置
 func (s *settingService) ModifyOrCreate(ctx context.Context, uid int64, params *dto.SettingModifyOrCreateRequest, mtimeCheck bool) (bool, *dto.SettingDTO, error) {
+	if !util.ValidateSafeRelPath(params.Path) {
+		return false, nil, code.ErrorInvalidPath
+	}
 	// Use VaultService.MustGetID to retrieve VaultID
 	// 使用 VaultService.MustGetID 获取 VaultID
 	vaultID, err := s.vaultService.MustGetID(ctx, uid, params.Vault)
@@ -433,6 +436,12 @@ func (s *settingService) List(ctx context.Context, uid int64, params *dto.Settin
 }
 
 func (s *settingService) Rename(ctx context.Context, uid int64, params *dto.SettingRenameRequest) (*dto.SettingDTO, error) {
+	if !util.ValidateSafeRelPath(params.NewPath) {
+		return nil, code.ErrorInvalidPath
+	}
+	if params.OldPath != "" && !util.ValidateSafeRelPath(params.OldPath) {
+		return nil, code.ErrorInvalidPath
+	}
 	vaultID, err := s.vaultService.MustGetID(ctx, uid, params.Vault)
 	if err != nil {
 		return nil, err

@@ -38,3 +38,21 @@ func TestNewClient_Invalid(t *testing.T) {
 		t.Fatal("Expected error for invalid storage type")
 	}
 }
+
+func TestNewClient_Local_RejectsAbsoluteOrTraversalCustomPath(t *testing.T) {
+	baseDir := t.TempDir()
+	for _, customPath := range []string{
+		"/etc/cron.d",
+		"../../../../../../root/.ssh/authorized_keys",
+		`..\outside`,
+	} {
+		_, err := storage.NewClient(&storage.Config{
+			Type:       storage.LOCAL,
+			SavePath:   baseDir,
+			CustomPath: customPath,
+		})
+		if err == nil {
+			t.Fatalf("expected NewClient to reject customPath %q", customPath)
+		}
+	}
+}

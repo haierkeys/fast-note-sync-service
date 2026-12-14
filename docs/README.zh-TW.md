@@ -204,7 +204,7 @@ docker compose up -d
 1.  **存取管理面板**：
     在瀏覽器開啟 `http://{伺服器IP}:9000`。
 2.  **初始化設定**：
-    首次存取需註冊帳號。*(如需關閉註冊功能，請在設定檔中設定 `user.register-is-enable: false`)*
+    首次存取需註冊帳號。*(安全提示：若服務暴露在公網，請在完成首個帳號註冊後，立即在設定檔 `config.yaml` 中設定 `user.register-is-enable: false` 關閉公開註冊，並將 `user.admin-uid` 設定為您的管理員 UID（例如 `1`）；設定 `admin-uid > 0` 後，本地檔案系統備份 `localfs` 也將僅限管理員使用。)*
 3.  **配置用戶端**：
     登入管理面板，點擊 **「複製 API 組態」**。
 4.  **連線 Obsidian**：

@@ -12,6 +12,7 @@ import (
 	"github.com/haierkeys/fast-note-sync-service/pkg/code"
 	"github.com/haierkeys/fast-note-sync-service/pkg/safego"
 	"github.com/haierkeys/fast-note-sync-service/pkg/timex"
+	"github.com/haierkeys/fast-note-sync-service/pkg/util"
 	"go.uber.org/zap"
 	"golang.org/x/sync/singleflight"
 	"gorm.io/gorm"
@@ -145,6 +146,9 @@ func (s *vaultService) GetByName(ctx context.Context, uid int64, name string) (*
 // GetOrCreate 获取或创建 Vault
 // 使用 Singleflight 合并并发请求，避免重复创建问题
 func (s *vaultService) GetOrCreate(ctx context.Context, uid int64, name string) (*domain.Vault, error) {
+	if !util.ValidateVaultName(name) {
+		return nil, code.ErrorInvalidPath
+	}
 	key := fmt.Sprintf("vault_get_or_create_%d_%s", uid, name)
 
 	result, err, _ := s.sf.Do(key, func() (interface{}, error) {
@@ -247,6 +251,9 @@ func (s *vaultService) domainToDTO(vault *domain.Vault) *dto.VaultDTO {
 // Create creates Vault
 // Create 创建 Vault
 func (s *vaultService) Create(ctx context.Context, uid int64, name string) (*dto.VaultDTO, error) {
+	if !util.ValidateVaultName(name) {
+		return nil, code.ErrorInvalidPath
+	}
 	// Check if already exists
 	// 检查是否已存在
 	existing, err := s.repo.GetByName(ctx, name, uid)
@@ -363,6 +370,9 @@ func (s *vaultService) Delete(ctx context.Context, uid int64, id int64) error {
 // Update updates Vault
 // Update 更新 Vault
 func (s *vaultService) Update(ctx context.Context, uid int64, id int64, name string) (*dto.VaultDTO, error) {
+	if !util.ValidateVaultName(name) {
+		return nil, code.ErrorInvalidPath
+	}
 	// Get existing Vault
 	// 获取现有 Vault
 	vault, err := s.repo.GetByID(ctx, id, uid)

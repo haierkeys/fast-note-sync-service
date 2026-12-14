@@ -4,14 +4,20 @@ package service
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
+	"github.com/haierkeys/fast-note-sync-service/internal/config"
 	"github.com/haierkeys/fast-note-sync-service/internal/domain"
 	domainmocks "github.com/haierkeys/fast-note-sync-service/internal/domain/mocks"
 	"github.com/haierkeys/fast-note-sync-service/internal/dto"
+	"github.com/haierkeys/fast-note-sync-service/pkg/storage"
+	"github.com/haierkeys/fast-note-sync-service/pkg/util"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
+	"github.com/stretchr/testify/require"
 	"go.uber.org/zap"
 )
 
@@ -36,8 +42,8 @@ func (s *backupStorageStub) List(_ context.Context, _ int64) ([]*dto.StorageDTO,
 	return nil, nil
 }
 func (s *backupStorageStub) Delete(_ context.Context, _ int64, _ int64) error { return nil }
-func (s *backupStorageStub) GetEnabledTypes() ([]string, error)               { return nil, nil }
-func (s *backupStorageStub) Validate(_ context.Context, _ *dto.StoragePostRequest) error {
+func (s *backupStorageStub) GetEnabledTypes(_ int64) ([]string, error) { return nil, nil }
+func (s *backupStorageStub) Validate(_ context.Context, _ int64, _ *dto.StoragePostRequest) error {
 	return nil
 }
 
@@ -331,4 +337,123 @@ func TestBackupService_DeleteConfig_NotFound(t *testing.T) {
 
 	assert.Error(t, err)
 	backupRepo.AssertExpectations(t)
+}
+
+// --- Security / Path Traversal ---
+
+func TestBackupService_ExportArchiveFiles_RejectsPathTraversal(t *testing.T) {
+	backupRepo := new(domainmocks.MockBackupRepository)
+	vaultRepo := new(domainmocks.MockVaultRepository)
+	noteRepo := new(domainmocks.MockNoteRepository)
+	fileRepo := new(domainmocks.MockFileRepository)
+	storageSvc := &backupStorageStub{}
+
+	vault := &domain.Vault{ID: 10, Name: "notes"}
+	vaultRepo.On("GetByID", mock.Anything, int64(10), int64(1)).Return(vault, nil)
+	noteRepo.On("List", mock.Anything, int64(10), 1, 1000000, int64(1), "", false, "", false, "", "", mock.Anything).
+		Return([]*domain.Note{
+			{ID: 1, Path: "../../../../outside_pwned.md", Content: "evil", Mtime: 1000},
+		}, nil)
+
+	svc := &backupService{
+		backupRepo:     backupRepo,
+		noteRepo:       noteRepo,
+		folderRepo:     new(domainmocks.MockFolderRepository),
+		fileRepo:       fileRepo,
+		vaultRepo:      vaultRepo,
+		storageService: storageSvc,
+		logger:         zap.NewNop(),
+		syncTimers:     make(map[int64]*time.Timer),
+		runningTasks:   make(map[int64]context.CancelFunc),
+	}
+
+	parent := t.TempDir()
+	targetDir := filepath.Join(parent, "work")
+	require.NoError(t, os.MkdirAll(targetDir, 0o755))
+
+	_, _, err := svc.exportArchiveFiles(context.Background(), 1, 10, targetDir, false, time.Time{})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "unsafe backup path")
+
+	_, statErr := os.Stat(filepath.Join(parent, "outside_pwned.md"))
+	assert.True(t, os.IsNotExist(statErr), "escaped file must not be written outside targetDir")
+}
+
+func TestBackupService_ScopeLocalFSStorage_And_RunArchiveVaultSanitization(t *testing.T) {
+	_, err := scopeLocalFSStorage(1, 2, &dto.StorageDTO{
+		ID:         1,
+		Type:       storage.LOCAL,
+		CustomPath: "../../../../../../root/.ssh/authorized_keys",
+	})
+	require.Error(t, err)
+
+	scoped, err := scopeLocalFSStorage(7, 9, &dto.StorageDTO{
+		ID:         1,
+		Type:       storage.LOCAL,
+		CustomPath: "my-backups",
+	})
+	require.NoError(t, err)
+	assert.Equal(t, "7/9/my-backups", scoped.CustomPath)
+
+	// Verify runArchive sanitizes vaultName when building zipPath inside staging dir
+	backupRepo := new(domainmocks.MockBackupRepository)
+	vaultRepo := new(domainmocks.MockVaultRepository)
+	noteRepo := new(domainmocks.MockNoteRepository)
+	fileRepo := new(domainmocks.MockFileRepository)
+
+	parent := t.TempDir()
+	saveDir := filepath.Join(parent, "uploads")
+	tempRoot := filepath.Join(parent, "temp")
+	storageSvc := &backupStorageStub{
+		storages: map[int64]*dto.StorageDTO{
+			1: {ID: 1, Type: storage.LOCAL, CustomPath: "arc", IsEnabled: true},
+		},
+	}
+
+	vault := &domain.Vault{ID: 10, Name: "../../evil_vault"}
+	vaultRepo.On("GetByID", mock.Anything, int64(10), int64(1)).Return(vault, nil)
+	noteRepo.On("List", mock.Anything, int64(10), 1, 1000000, int64(1), "", false, "", false, "", "", mock.Anything).
+		Return([]*domain.Note{
+			{ID: 1, Path: "hello.md", Content: "hi", Mtime: 1000},
+		}, nil)
+	fileRepo.On("List", mock.Anything, int64(10), 1, 1000000, int64(1), "", false, "", "").
+		Return([]*domain.File{}, nil)
+	backupRepo.On("CreateHistory", mock.Anything, mock.AnythingOfType("*domain.BackupHistory"), int64(1)).
+		Return(&domain.BackupHistory{ID: 1, UID: 1}, nil)
+
+	svc := &backupService{
+		backupRepo:     backupRepo,
+		noteRepo:       noteRepo,
+		folderRepo:     new(domainmocks.MockFolderRepository),
+		fileRepo:       fileRepo,
+		vaultRepo:      vaultRepo,
+		storageService: storageSvc,
+		storageConfig: &config.StorageConfig{
+			LocalFS: config.StorageLocalFSConfig{IsEnabled: true, SavePath: saveDir},
+		},
+		tempPath:     tempRoot,
+		logger:       zap.NewNop(),
+		syncTimers:   make(map[int64]*time.Timer),
+		runningTasks: make(map[int64]context.CancelFunc),
+	}
+
+	workDir := filepath.Join(tempRoot, "work")
+	require.NoError(t, os.MkdirAll(workDir, 0o755))
+
+	count, _, err := svc.runArchive(context.Background(), &domain.BackupConfig{
+		ID:         1,
+		UID:        1,
+		VaultID:    10,
+		Type:       "full",
+		StorageIds: "[1]",
+	}, workDir, time.Date(2026, 12, 14, 15, 0, 0, 0, time.UTC), time.Time{})
+	require.NoError(t, err)
+	assert.Equal(t, int64(1), count)
+
+	// Confirm the sanitized name was used and uploaded under scoped localfs directory
+	expectedPrefix := util.SanitizeFilenameComponent("../../evil_vault")
+	entries, err := os.ReadDir(filepath.Join(saveDir, "1", "10", "arc"))
+	require.NoError(t, err)
+	require.Len(t, entries, 1)
+	assert.Contains(t, entries[0].Name(), expectedPrefix)
 }

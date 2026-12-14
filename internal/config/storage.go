@@ -14,8 +14,8 @@ type StorageConfig struct {
 // StorageLocalFSConfig Local file system storage configuration
 // StorageLocalFSConfig 本地文件系统存储配置
 type StorageLocalFSConfig struct {
-	IsEnabled      bool   `yaml:"is-enable" default:"false"`       // Default false as per user requirement, but logically might need enabled
-	HttpfsIsEnable *bool  `yaml:"httpfs-is-enable" default:"true"` // Default true
+	IsEnabled      bool   `yaml:"is-enable" default:"false"`        // Default false // 默认关闭
+	HttpfsIsEnable *bool  `yaml:"httpfs-is-enable" default:"false"` // Default false; enabling exposes save-path without auth // 默认关闭；开启后将无鉴权暴露 save-path
 	SavePath       string `yaml:"save-path" default:"storage/uploads"`
 }
 

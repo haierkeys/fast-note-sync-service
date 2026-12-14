@@ -75,7 +75,6 @@ func NewClient(config *Config) (Storager, error) {
 	}
 
 	cType := config.Type
-	config.CustomPath = strings.Trim(config.CustomPath, "/")
 
 	if cType == LOCAL {
 		cfg := &local_fs.Config{
@@ -83,14 +82,17 @@ func NewClient(config *Config) (Storager, error) {
 			SavePath:   config.SavePath,
 		}
 		return local_fs.NewClient(cfg)
-	} else if cType == OSS {
+	}
+
+	customPath := strings.Trim(config.CustomPath, "/")
+	if cType == OSS {
 		cfg := &aliyun_oss.Config{
 			Endpoint:        config.Endpoint,
 			Region:          config.Region,
 			BucketName:      config.BucketName,
 			AccessKeyID:     config.AccessKeyID,
 			AccessKeySecret: config.AccessKeySecret,
-			CustomPath:      config.CustomPath,
+			CustomPath:      customPath,
 		}
 		return aliyun_oss.NewClient(cfg)
 	} else if cType == R2 {
@@ -99,7 +101,7 @@ func NewClient(config *Config) (Storager, error) {
 			BucketName:      config.BucketName,
 			AccessKeyID:     config.AccessKeyID,
 			AccessKeySecret: config.AccessKeySecret,
-			CustomPath:      config.CustomPath,
+			CustomPath:      customPath,
 		}
 		return cloudflare_r2.NewClient(cfg)
 	} else if cType == S3 {
@@ -108,7 +110,7 @@ func NewClient(config *Config) (Storager, error) {
 			BucketName:      config.BucketName,
 			AccessKeyID:     config.AccessKeyID,
 			AccessKeySecret: config.AccessKeySecret,
-			CustomPath:      config.CustomPath,
+			CustomPath:      customPath,
 		}
 		return aws_s3.NewClient(cfg)
 	} else if cType == MinIO {
@@ -118,7 +120,7 @@ func NewClient(config *Config) (Storager, error) {
 			BucketName:      config.BucketName,
 			AccessKeyID:     config.AccessKeyID,
 			AccessKeySecret: config.AccessKeySecret,
-			CustomPath:      config.CustomPath,
+			CustomPath:      customPath,
 		}
 		return minio.NewClient(cfg)
 	} else if cType == WebDAV {
@@ -126,7 +128,7 @@ func NewClient(config *Config) (Storager, error) {
 			Endpoint:   config.Endpoint,
 			User:       config.User,
 			Password:   config.Password,
-			CustomPath: config.CustomPath,
+			CustomPath: customPath,
 		}
 		return webdav.NewClient(cfg)
 	}
