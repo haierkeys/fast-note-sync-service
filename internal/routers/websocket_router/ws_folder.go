@@ -370,10 +370,11 @@ func (h *FolderWSHandler) FolderSyncPageAck(c *pkgapp.WebsocketClient, msg *pkga
 		h.App.Logger().Warn("FolderSyncPageAck: sync download entry not found",
 			zap.String(logpkg.FieldTraceID, c.TraceID),
 			zap.String("context", params.Context))
-		// PATCH(#448-deriv): 内存态 context 失效（服务重启/TTL 回收）时，
-		// 原本静默 return 会让客户端陷入每 15 秒重发的死循环。
-		// 主动回一条 FolderSyncEnd 携带全 0 counts，客户端据此重置分页状态并重新协商。
-		c.ToResponse(code.Success.WithData(dto.FolderSyncEndMessage{LastTime: 0}).WithVault(params.Vault), FolderSyncEnd)
+		// When the in-memory context has expired (e.g., server restart or TTL eviction),
+		// reply with an empty FolderSyncEnd so the client resets pagination state and avoids a 15s resend loop.
+		// 内存态 context 失效（服务重启/TTL 回收）时，主动回一条全 0 counts 的 FolderSyncEnd，
+		// 避免客户端陷入每 15 秒重发的死循环，使其重置分页状态并重新协商。
+		c.ToResponse(code.Success.WithData(dto.FolderSyncEndMessage{LastTime: 0}).WithVault(params.Vault).WithContext(params.Context), FolderSyncEnd)
 		return
 	}
 

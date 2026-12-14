@@ -1,6 +1,8 @@
-// PATCH(#448): 标准库 encoding/json 保证非法 UTF-8 被替换为 U+FFFD，
-// 从而 WebSocket text frame 始终为合法 UTF-8。原先本文件仅在非 amd64/arm64 平台生效，
-// Apple Silicon 走 json_sonic.go（Sonic）会保留非法字节导致 gws 拒绝 text frame 并断连。
+//go:build !sonic
+
+// Standard library encoding/json replaces invalid UTF-8 bytes with U+FFFD,
+// ensuring WebSocket text frames remain valid UTF-8.
+// 默认使用标准库 encoding/json，保证非法 UTF-8 字节被替换为 U+FFFD，从而使 WebSocket text frame 始终为合法 UTF-8。
 package json
 
 import (
