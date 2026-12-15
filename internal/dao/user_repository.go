@@ -103,9 +103,6 @@ func (r *userRepository) GetByUID(ctx context.Context, uid int64, onlyActive boo
 	if err != nil {
 		return nil, err
 	}
-	if err != nil {
-		return nil, err
-	}
 	return r.toDomain(m), nil
 }
 
