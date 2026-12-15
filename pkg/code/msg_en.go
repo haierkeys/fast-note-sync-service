@@ -41,6 +41,7 @@ var en_messages = map[int]string{
 	412: "User local file system is disabled",
 	413: "User update failed",
 	414: "Cannot block an administrator",
+	415: "Username/password login is disabled; please use an enabled identity provider",
 
 	// --- Vault Related (420-429) ---
 	420: "Note Vault does not exist",
