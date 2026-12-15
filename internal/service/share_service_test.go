@@ -51,7 +51,49 @@ func TestRewriteMarkdownImageLinks(t *testing.T) {
 	}
 
 	rewritten := rewriteMarkdownImageLinks(content, fileRefs, "share-token", "pwd")
-	expected := `![demo](/api/share/file?id=42&share_token=share-token&password=pwd "title")`
+	expected := `![demo](/api/share/file?id=42&password=pwd&share_token=share-token "title")`
 
 	assert.Equal(t, expected, rewritten, "image links should be rewritten to share API URLs")
+}
+
+func TestExtractExcalidrawEmbeddedFileRefsSectionOnly(t *testing.T) {
+	content := `# Excalidraw Data
+
+## Text Elements
+
+12345678: [[outside.png]]
+
+## Embedded Files
+
+87654321: [[assets/photo.png]]
+
+## Drawing
+`
+	refs := extractSharedNoteFileRefs(content)
+
+	assert.Contains(t, refs, "assets/photo.png")
+	assert.NotContains(t, refs, "outside.png")
+}
+
+func TestRewriteExcalidrawEmbeddedFilesSectionOnly(t *testing.T) {
+	content := `# Excalidraw Data
+
+## Text Elements
+
+12345678: [[outside.png]]
+
+## Embedded Files
+
+87654321: [[assets/photo.png]]
+
+## Drawing
+`
+	fileRefs := map[string]*domain.File{
+		"assets/photo.png": {ID: 7},
+	}
+
+	rewritten := rewriteExcalidrawEmbeddedFiles(content, fileRefs, "tok", "pwd")
+
+	assert.Contains(t, rewritten, "87654321: /api/share/file?id=7&password=pwd&share_token=tok")
+	assert.Contains(t, rewritten, "12345678: [[outside.png]]")
 }
