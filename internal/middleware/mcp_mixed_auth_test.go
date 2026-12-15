@@ -87,6 +87,80 @@ func TestMCPMixedAuthWithConfig_DisabledUsesUserAuthTokenCompatibility(t *testin
 	assert.Contains(t, recorder.Body.String(), `"scope":"p:mcp c:ObsidianPlugin f:*"`)
 }
 
+// TestMCPMixedAuthWithConfig_DisabledMissingTokenReturnsUnauthorizedChallenge verifies that
+// unauthenticated /api/mcp requests return 401 + WWW-Authenticate when OAuth is disabled.
+// TestMCPMixedAuthWithConfig_DisabledMissingTokenReturnsUnauthorizedChallenge 验证在关闭 OAuth 时，
+// 未携带 Token 请求 /api/mcp 返回 401 及 WWW-Authenticate 质询头。
+func TestMCPMixedAuthWithConfig_DisabledMissingTokenReturnsUnauthorizedChallenge(t *testing.T) {
+	req := httptest.NewRequest(http.MethodPost, "/api/mcp", nil)
+
+	recorder := runMCPMixedAuthMiddleware(t, config.OAuthConfig{}, validMCPStaticTokenService(), nil, req)
+
+	require.Equal(t, http.StatusUnauthorized, recorder.Code)
+	assert.Contains(t, recorder.Header().Get("WWW-Authenticate"), `Bearer`)
+	assert.Contains(t, recorder.Header().Get("WWW-Authenticate"), `error="invalid_token"`)
+	assert.Contains(t, recorder.Body.String(), `"error":"invalid_token"`)
+	assert.Contains(t, recorder.Body.String(), `"mcp/www_authenticate"`)
+	assert.NotContains(t, recorder.Body.String(), `"uid"`)
+}
+
+// TestMCPMixedAuthWithConfig_DisabledInvalidTokenReturnsUnauthorizedChallenge verifies that
+// invalid Bearer tokens on /api/mcp return 401 + WWW-Authenticate when OAuth is disabled.
+// TestMCPMixedAuthWithConfig_DisabledInvalidTokenReturnsUnauthorizedChallenge 验证在关闭 OAuth 时，
+// 携带无效 Bearer Token 请求 /api/mcp 返回 401 及 WWW-Authenticate 质询头。
+func TestMCPMixedAuthWithConfig_DisabledInvalidTokenReturnsUnauthorizedChallenge(t *testing.T) {
+	req := httptest.NewRequest(http.MethodPost, "/api/mcp", nil)
+	req.Header.Set("Authorization", "Bearer invalid-token")
+
+	recorder := runMCPMixedAuthMiddleware(t, config.OAuthConfig{}, validMCPStaticTokenService(), nil, req)
+
+	require.Equal(t, http.StatusUnauthorized, recorder.Code)
+	assert.Contains(t, recorder.Header().Get("WWW-Authenticate"), `Bearer`)
+	assert.Contains(t, recorder.Header().Get("WWW-Authenticate"), `error="invalid_token"`)
+	assert.Contains(t, recorder.Body.String(), `"error":"invalid_token"`)
+	assert.NotContains(t, recorder.Body.String(), `"uid"`)
+}
+
+// TestMCPMixedAuthWithConfig_DisabledValidTokenInjectsTokenAttributes verifies that
+// valid static tokens inject the same context attributes as UserAuthTokenWithConfig when OAuth is disabled.
+// TestMCPMixedAuthWithConfig_DisabledValidTokenInjectsTokenAttributes 验证在关闭 OAuth 时，
+// 有效静态 Token 注入与 UserAuthTokenWithConfig 一致的上下文属性。
+func TestMCPMixedAuthWithConfig_DisabledValidTokenInjectsTokenAttributes(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	tokenSvc := &fakeMiddlewareTokenService{activeToken: &domain.AuthToken{
+		ID:          2,
+		UID:         1,
+		TokenString: "nonce-ok",
+		Status:      1,
+		Scope:       "p:mcp c:ObsidianPlugin f:*",
+		Vaults:      "vault-a",
+		IssueType:   2,
+		ClientType:  "ObsidianPlugin",
+		ExpiredAt:   time.Now().Add(time.Hour),
+	}}
+
+	router := gin.New()
+	router.Use(MCPMixedAuthWithConfig("test-secret", tokenSvc, MCPMixedAuthConfig{OAuthEnabled: false}))
+	router.POST("/api/mcp", func(c *gin.Context) {
+		assert.Equal(t, int64(1), pkgapp.GetUID(c))
+		assert.Equal(t, "p:mcp c:ObsidianPlugin f:*", c.GetString("scope"))
+		assert.Equal(t, "vault-a", c.GetString("vaults"))
+		assert.Equal(t, 2, c.GetInt("token_issue_type"))
+		assert.Equal(t, "ObsidianPlugin", c.GetString("token_client_type"))
+		c.Status(http.StatusOK)
+	})
+
+	token := newMiddlewareJWT(t, "test-secret", "nonce-ok")
+	req := httptest.NewRequest(http.MethodPost, "/api/mcp", nil)
+	req.Header.Set("Authorization", "Bearer "+token)
+	req.Header.Set("X-Client", "ObsidianPlugin")
+
+	recorder := httptest.NewRecorder()
+	router.ServeHTTP(recorder, req)
+
+	require.Equal(t, http.StatusOK, recorder.Code)
+}
+
 func TestMCPMixedAuthWithConfig_EnabledAllowsOldStaticToken(t *testing.T) {
 	token := newMiddlewareJWT(t, "test-secret", "nonce-ok")
 	verifier := &fakeMCPOAuthVerifier{err: errFakeInvalidToken}
