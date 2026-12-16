@@ -38,11 +38,7 @@ It is safe to run this command multiple times - already applied migrations will 
 
 		// Initialize log
 		// 初始化日志
-		lg, err := logger.NewLogger(logger.Config{
-			Level:      appConfig.Log.Level,
-			File:       appConfig.Log.File,
-			Production: appConfig.Log.Production,
-		})
+		lg, err := logger.NewLogger(appConfig.Log.ToLoggerConfig())
 		if err != nil {
 			bootstrapLogger.Error("Failed to init logger", zap.Error(err))
 			os.Exit(1)
