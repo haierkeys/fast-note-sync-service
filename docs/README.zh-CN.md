@@ -176,6 +176,15 @@ services:
     image: haierkeys/fast-note-sync-service:latest
     container_name: fast-note-sync-service
     restart: always
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "20m"
+        max-file: "3"
+    # 1–2 GB 内存的 VPS 可选用以下配置
+    # mem_limit: 512m
+    # environment:
+    #   - GOMEMLIMIT=384MiB
     ports:
       - "9000:9000"  # RESTful API & WebSocket 端口 其中 /api/user/sync 为 WebSocket 接口地址
     volumes:
