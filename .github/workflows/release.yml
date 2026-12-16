@@ -138,9 +138,8 @@ jobs:
       - name: Create Release
         id: create_release
         uses: softprops/action-gh-release@v3
-        env:
-          token: ${{ secrets.RELEASE_PAT }}
         with:
+          token: ${{ secrets.GITHUB_TOKEN }}
           tag_name: ${{ needs.check-version.outputs.release_tag }}
           name: ${{ needs.check-version.outputs.release_tag }}
           draft: false
@@ -485,3 +484,35 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           gh workflow run build-fnos-fpk.yml -R "${{ github.repository }}" --ref "${{ github.ref_name }}" -f tag_name="${{ needs.check-version.outputs.release_tag }}"
+
+  tag-webgui:
+    needs: [check-version, create-release]
+    if: needs.check-version.outputs.should_release == 'true' && github.actor == 'haierkeys'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Tag fast-note-sync-webgui
+        env:
+          GH_TOKEN: ${{ secrets.RELEASE_WEBGUI_PAT }}
+          WEBGUI_REPO: haierkeys/fast-note-sync-webgui
+          TAG_NAME: ${{ needs.check-version.outputs.release_tag }}
+        run: |
+          set -euo pipefail
+
+          # Verify PAT secret is configured / 检查 PAT Secret 是否已配置
+          if [ -z "${GH_TOKEN}" ]; then
+            echo "::error::RELEASE_WEBGUI_PAT is not set; please add a Fine-grained PAT with Contents: write on ${WEBGUI_REPO}."
+            exit 1
+          fi
+
+          # Skip if tag already exists for idempotency / 若同名 Tag 已存在则跳过（保证幂等）
+          if gh api "repos/${WEBGUI_REPO}/git/ref/tags/${TAG_NAME}" >/dev/null 2>&1; then
+            echo "Tag ${TAG_NAME} already exists on ${WEBGUI_REPO}, skipping."
+            exit 0
+          fi
+
+          # Fetch latest master HEAD SHA and create matching tag / 获取 master 最新提交 SHA 并创建同名 Tag
+          SHA=$(gh api "repos/${WEBGUI_REPO}/git/ref/heads/master" --jq '.object.sha')
+          gh api "repos/${WEBGUI_REPO}/git/refs" \
+            -f ref="refs/tags/${TAG_NAME}" \
+            -f sha="${SHA}"
+          echo "Created tag ${TAG_NAME} -> ${SHA} on ${WEBGUI_REPO}"
