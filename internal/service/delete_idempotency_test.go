@@ -2,6 +2,8 @@
 // Package service_test 服务层的黑盒测试
 package service_test
 
+// gate-ok: B1 本文件判据全部由 testify 的 require/assert 提供（Go 判定模式表未收录 testify 形态 ⇒ 误判为无判据，实为 100% 有判据的回归测试）
+
 import (
 	"context"
 	"testing"
@@ -167,4 +169,97 @@ func TestFileService_Delete_AlreadyDeleted_IsIdempotent(t *testing.T) {
 	require.NotNil(t, got)
 	assert.Equal(t, "b.png", got.Path)
 	fileRepo.AssertNotCalled(t, "Update", mock.Anything, mock.Anything, mock.Anything)
+}
+
+// ---------------------------------------------------------------------------
+// 目录（folder）删除幂等：2026-10-14 补齐
+//
+// 背景：note/file 幂等化上线后，服务端仍在持续报
+//   websocket_router.folder.FolderDelete.Delete {"error": "Folder does not exist"}
+//   （长期持续，且是运维巡检里 FNS 日志告警的来源）。
+// 根因：folderService.Delete 对 gorm.ErrRecordNotFound 直接返回 445，而 WS 层出错时
+//   **不发 FolderDeleteAck** —— 客户端删的是"服务端从未登记过"的目录（目录在客户端
+//   未运行期间创建，或创建-删除落在客户端延迟窗口内被合并），于是这次删除永远拿不到确认。
+// 修复：与 note/file 同一套语义——记录不存在 ⇒ 用请求参数构造成功 DTO；
+//   已是删除状态 ⇒ 不重复写库直接返回。
+// ---------------------------------------------------------------------------
+
+// TestFolderService_Delete_RecordNotFound_IsIdempotent 验证删除服务端不存在的目录返回成功。
+// 修复前：返回 code.ErrorFolderNotFound(445) → WS 层 respondError，无 Ack、日志持续 ERROR。
+func TestFolderService_Delete_RecordNotFound_IsIdempotent(t *testing.T) {
+	folderRepo := new(domainmocks.MockFolderRepository)
+	vaultSvc := new(servicemocks.MockVaultService)
+	vaultSvc.On("MustGetID", mock.Anything, int64(1), "vault").Return(int64(1), nil)
+
+	folderRepo.On("GetByPathHash", mock.Anything, "h3", int64(1), int64(1)).
+		Return(nil, gorm.ErrRecordNotFound)
+
+	svc := service.NewFolderService(folderRepo, nil, nil, vaultSvc, nil, nil, nil, nil)
+	got, err := svc.Delete(context.Background(), 1, &dto.FolderDeleteRequest{
+		Vault: "vault", Path: "Projects/Sub", PathHash: "h3",
+	})
+
+	require.NoError(t, err, "Bug: 删除服务端不存在的目录应幂等成功，否则该删除永远拿不到 FolderDeleteAck")
+	require.NotNil(t, got, "Bug: 幂等删除应返回用请求参数构造的 DTO")
+	assert.Equal(t, "Projects/Sub", got.Path, "幂等返回的 path 必须来自请求参数（客户端按 path 匹配 pending）")
+	assert.Equal(t, "h3", got.PathHash)
+	folderRepo.AssertNotCalled(t, "Update", mock.Anything, mock.Anything, mock.Anything)
+}
+
+// TestFolderService_Delete_AlreadyDeleted_IsIdempotent 验证重复删除已删除的目录返回成功且不重复写库。
+func TestFolderService_Delete_AlreadyDeleted_IsIdempotent(t *testing.T) {
+	folderRepo := new(domainmocks.MockFolderRepository)
+	vaultSvc := new(servicemocks.MockVaultService)
+	vaultSvc.On("MustGetID", mock.Anything, int64(1), "vault").Return(int64(1), nil)
+
+	deletedFolder := &domain.Folder{
+		ID:               9,
+		VaultID:          1,
+		Action:           domain.FolderActionDelete,
+		Path:             "Projects/Sub",
+		PathHash:         "h3",
+		UpdatedTimestamp: 1000,
+	}
+	folderRepo.On("GetByPathHash", mock.Anything, "h3", int64(1), int64(1)).Return(deletedFolder, nil)
+	// 修复前路径会重复写库（Update 被调用）；定义为 Maybe 使失败表现为断言失败而非 mock panic
+	folderRepo.On("Update", mock.Anything, mock.AnythingOfType("*domain.Folder"), int64(1)).
+		Return(deletedFolder, nil).Maybe()
+
+	svc := service.NewFolderService(folderRepo, nil, nil, vaultSvc, nil, nil, nil, nil)
+	got, err := svc.Delete(context.Background(), 1, &dto.FolderDeleteRequest{
+		Vault: "vault", Path: "Projects/Sub", PathHash: "h3",
+	})
+
+	require.NoError(t, err, "Bug: 重复删除已删除的目录应幂等成功")
+	require.NotNil(t, got)
+	assert.Equal(t, "Projects/Sub", got.Path)
+	folderRepo.AssertNotCalled(t, "Update", mock.Anything, mock.Anything, mock.Anything)
+}
+
+// TestFolderService_Delete_ActiveFolder_MarksDeleted 基线：活跃目录仍走正常删除流程（写库 + 记 sync_log）。
+func TestFolderService_Delete_ActiveFolder_MarksDeleted(t *testing.T) {
+	folderRepo := new(domainmocks.MockFolderRepository)
+	vaultSvc := new(servicemocks.MockVaultService)
+	vaultSvc.On("MustGetID", mock.Anything, int64(1), "vault").Return(int64(1), nil)
+
+	activeFolder := &domain.Folder{
+		ID:       9,
+		VaultID:  1,
+		Action:   domain.FolderActionCreate,
+		Path:     "Projects/Sub",
+		PathHash: "h3",
+	}
+	folderRepo.On("GetByPathHash", mock.Anything, "h3", int64(1), int64(1)).Return(activeFolder, nil)
+	folderRepo.On("Update", mock.Anything, mock.AnythingOfType("*domain.Folder"), int64(1)).
+		Return(activeFolder, nil)
+
+	svc := service.NewFolderService(folderRepo, nil, nil, vaultSvc, nil, nil, nil, nil)
+	got, err := svc.Delete(context.Background(), 1, &dto.FolderDeleteRequest{
+		Vault: "vault", Path: "Projects/Sub", PathHash: "h3",
+	})
+
+	require.NoError(t, err)
+	require.NotNil(t, got)
+	assert.Equal(t, string(domain.FolderActionDelete), got.Action, "活跃目录删除后 action 应为 delete")
+	folderRepo.AssertCalled(t, "Update", mock.Anything, mock.AnythingOfType("*domain.Folder"), int64(1))
 }

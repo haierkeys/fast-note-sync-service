@@ -204,12 +204,25 @@ func (s *folderService) Delete(ctx context.Context, uid int64, params *dto.Folde
 		params.PathHash = util.EncodeHash32(params.Path)
 	}
 
+	// 删除必须幂等（同 noteService.Delete / fileService.Delete）：客户端只在收到
+	// FolderDeleteAck 后才清理本地目录快照，对服务端从未登记过的目录返回 445 会让这次删除
+	// 永远拿不到确认，并在服务端日志里持续打 ERROR。该路径的常见来源是「目录在客户端未运行
+	// 期间被创建」或「创建-删除落在客户端延迟窗口内被合并」——客户端只发出了 delete，
+	// 服务端从未收到该路径的 create。
+	// Delete must be idempotent: return success for folders the server never knew about,
+	// otherwise the client never receives FolderDeleteAck. path/pathHash 必须取自请求参数
+	// （客户端按 path 匹配 pending 集合并清理快照）。
 	f, err := s.folderRepo.GetByPathHash(ctx, params.PathHash, vaultID, uid)
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return nil, code.ErrorFolderNotFound
+			return &dto.FolderDTO{Path: params.Path, PathHash: params.PathHash}, nil
 		}
 		return nil, code.ErrorFolderGetFailed.WithDetails(err.Error())
+	}
+
+	if f.Action == domain.FolderActionDelete {
+		// 幂等：已是删除状态 → 不重复写库，直接返回
+		return s.domainToDTO(f), nil
 	}
 
 	// Update to deleted status
