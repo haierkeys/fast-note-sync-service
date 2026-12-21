@@ -588,6 +588,12 @@ func (s *gitSyncService) getUserWorkspacePath(uid int64) string {
 	return filepath.Join("storage", "git_workspace", fmt.Sprintf("%d", uid))
 }
 
+// The repository uses a strict millisecond comparison. Replay the first
+// millisecond so an edit made while reading a page is not skipped.
+func gitSyncCursor(start time.Time) time.Time {
+	return start.Truncate(time.Millisecond).Add(-time.Millisecond)
+}
+
 func (s *gitSyncService) syncTask(ctx context.Context, conf *domain.GitSyncConfig) {
 	startTime := time.Now()
 	s.logger.Info("Starting Git sync task", zap.Int64("configId", conf.ID), zap.Int64("uid", conf.UID))
@@ -631,7 +637,8 @@ func (s *gitSyncService) syncTask(ctx context.Context, conf *domain.GitSyncConfi
 		s.logger.Info("Git sync task success", zap.Int64("configId", conf.ID))
 		finalStatus = domain.GitSyncStatusSuccess
 		message = "Sync completed at " + endTime.Format("2006-01-02 15:04:05")
-		conf.LastSyncTime = &endTime
+		cursor := gitSyncCursor(startTime)
+		conf.LastSyncTime = &cursor
 	}
 
 	// Update Config Final Status

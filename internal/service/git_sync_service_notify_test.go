@@ -111,3 +111,12 @@ func TestGitSyncService_UpdateConfig_InvalidatesCache(t *testing.T) {
 
 	repo.AssertExpectations(t)
 }
+
+func TestGitSyncCursorIncludesChangesDuringRun(t *testing.T) {
+	start := time.UnixMilli(1000).Add(500 * time.Microsecond)
+	cursor := gitSyncCursor(start)
+	// The repository selects updated_timestamp > cursor in milliseconds.
+	assert.Less(t, cursor.UnixMilli(), start.UnixMilli())
+	assert.Less(t, cursor.UnixMilli(), start.Add(time.Second).UnixMilli())
+	assert.GreaterOrEqual(t, cursor.UnixMilli(), start.UnixMilli()-1)
+}
