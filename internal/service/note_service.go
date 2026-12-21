@@ -1119,17 +1119,13 @@ func (s *noteService) PatchFrontmatter(ctx context.Context, uid int64, params *d
 		return nil, code.ErrorDBQuery.WithDetails(err.Error())
 	}
 
-	// Parse existing frontmatter
-	existingYaml, body, _ := util.ParseFrontmatter(note.Content)
-	if existingYaml == nil {
-		existingYaml = make(map[string]interface{})
+	newContent, err := util.EditFrontmatter(note.Content, params.Updates, params.Remove)
+	if err != nil {
+		return nil, code.ErrorInvalidParams.WithDetails(err.Error())
 	}
-
-	// Merge updates
-	newYaml := util.MergeFrontmatter(existingYaml, params.Updates, params.Remove)
-
-	// Reconstruct content
-	newContent := util.ReconstructContent(newYaml, body)
+	if newContent == note.Content {
+		return s.domainToDTO(note), nil
+	}
 
 	// Save via ModifyOrCreate
 	modifyParams := &dto.NoteModifyOrCreateRequest{
@@ -1206,22 +1202,9 @@ func (s *noteService) PrependContent(ctx context.Context, uid int64, params *dto
 		return nil, code.ErrorDBQuery.WithDetails(err.Error())
 	}
 
-	// Parse frontmatter to preserve it
-	// Parse frontmatter to preserve it
-	// 解析 Frontmatter 以保留它
-	yamlData, body, hasFrontmatter := util.ParseFrontmatter(note.Content)
-
-	// Prepend content to body
-	// Prepend content to body
-	// 在正文开头插入内容
-	newBody := params.Content + body
-
-	// Reconstruct content
-	var newContent string
-	if hasFrontmatter {
-		newContent = util.ReconstructContent(yamlData, newBody)
-	} else {
-		newContent = newBody
+	newContent := util.PrependAfterFrontmatter(note.Content, params.Content)
+	if newContent == note.Content {
+		return s.domainToDTO(note), nil
 	}
 
 	// Save via ModifyOrCreate
