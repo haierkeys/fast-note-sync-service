@@ -108,6 +108,9 @@ func (h *FolderWSHandler) FolderSync(c *pkgapp.WebsocketClient, msg *pkgapp.WebS
 // doFolderSync 执行文件夹差量同步核心逻辑（原 FolderSync 函数体）
 // doFolderSync runs the core folder differential sync logic
 func (h *FolderWSHandler) doFolderSync(c *pkgapp.WebsocketClient, params *dto.FolderSyncRequest) {
+	// 新一轮同步取代本连接该类型的旧轮：清理旧轮残留的下行分页条目
+	// A new round supersedes this connection's old rounds of the same type: drop their entries.
+	syncDownloadDropStale(connDone(c), "folder", params.Context)
 	ctx := c.Context()
 	uid := c.User.UID
 
@@ -319,17 +322,11 @@ func (h *FolderWSHandler) doFolderSync(c *pkgapp.WebsocketClient, params *dto.Fo
 		}
 	}
 
-	// Send FolderSyncEnd message
-	// 发送 FolderSyncEnd 消息
-	c.ToResponse(code.Success.WithData(&dto.FolderSyncEndMessage{
-		// Use syncStartTime (recorded before query) to prevent writes during query processing from being missed.
-		// 使用查询前记录 of syncStartTime，防止查询处理期间的写入在下次增量同步时被永久遗漏。
-		LastTime:        syncStartTime,
-		NeedModifyCount: needModifyCount,
-		NeedDeleteCount: needDeleteCount,
-	}).WithVault(params.Vault).WithContext(params.Context), FolderSyncEnd)
-
-	// 在 End 消息后，启动受控分页发送流程
+	// 先登记分页队列，再发结束消息：客户端收到结束消息会立刻回首个分页确认，
+	// 开启并行处理时该确认可能抢在登记之前到达，被当作找不到队列丢弃，本轮下载就此卡住。
+	// Register the paged queue before sending the End message: the client acks the first page
+	// as soon as End arrives, and with parallel dispatch that ack could land before the queue
+	// was stored, be dropped as "entry not found" and stall the whole download round.
 	if len(messageQueue) > 0 {
 		pageSize := h.App.Config().App.SyncDownChunkNum
 		if pageSize <= 0 {
@@ -354,6 +351,16 @@ func (h *FolderWSHandler) doFolderSync(c *pkgapp.WebsocketClient, params *dto.Fo
 		syncDownloadStore(params.Context, "folder", entry)
 		// 默认不自动发送，等待客户端拉取
 	}
+
+	// Send FolderSyncEnd message
+	// 发送 FolderSyncEnd 消息
+	c.ToResponse(code.Success.WithData(&dto.FolderSyncEndMessage{
+		// Use syncStartTime (recorded before query) to prevent writes during query processing from being missed.
+		// 使用查询前记录 of syncStartTime，防止查询处理期间的写入在下次增量同步时被永久遗漏。
+		LastTime:        syncStartTime,
+		NeedModifyCount: needModifyCount,
+		NeedDeleteCount: needDeleteCount,
+	}).WithVault(params.Vault).WithContext(params.Context), FolderSyncEnd)
 }
 
 // FolderSyncPageAck handles WebSocket messages for client page ACK
@@ -368,14 +375,7 @@ func (h *FolderWSHandler) FolderSyncPageAck(c *pkgapp.WebsocketClient, msg *pkga
 
 	entry, ok := syncDownloadGet(params.Context, "folder")
 	if !ok {
-		h.App.Logger().Warn("FolderSyncPageAck: sync download entry not found",
-			zap.String(logpkg.FieldTraceID, c.TraceID),
-			zap.String("context", params.Context))
-		// When the in-memory context has expired (e.g., server restart or TTL eviction),
-		// reply with an empty FolderSyncEnd so the client resets pagination state and avoids a 15s resend loop.
-		// 内存态 context 失效（服务重启/TTL 回收）时，主动回一条全 0 counts 的 FolderSyncEnd，
-		// 避免客户端陷入每 15 秒重发的死循环，使其重置分页状态并重新协商。
-		c.ToResponse(code.Success.WithData(dto.FolderSyncEndMessage{LastTime: 0}).WithVault(params.Vault).WithContext(params.Context), FolderSyncEnd)
+		handleSyncPageAckNotFound(h.App.Logger(), "FolderSyncPageAck", c.TraceID, params.Context)
 		return
 	}
 
