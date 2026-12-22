@@ -217,6 +217,8 @@ docker compose up -d
 
 查看完整配置示例：[config/config.yaml](https://github.com/haierkeys/fast-note-sync-service/blob/master/config/config.yaml)
 
+部署与运维手册：[配置项参考](runbook/configuration.zh-CN.md) · [反向代理与内网访问](runbook/reverse-proxy.zh-CN.md) · [升级指南](runbook/upgrade.zh-CN.md) · [排错与常见问题](runbook/troubleshooting.zh-CN.md)
+
 ## 🌐 Nginx 反代配置示例
 
 查看完整配置示例：[https-nginx-example.conf](https://github.com/haierkeys/fast-note-sync-service/blob/master/scripts/https-nginx-example.conf)
