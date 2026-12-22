@@ -79,6 +79,10 @@ func (h *NoteWSHandler) NoteModify(c *pkgapp.WebsocketClient, msg *pkgapp.WebSoc
 		c.ToResponse(code.ErrorInvalidParams.WithDetails("ctime is required"))
 		return
 	}
+	if h.rejectsSystemJunk(params.Path) {
+		h.respondSystemJunk(c, params.Path)
+		return
+	}
 
 	pkgapp.NoteModifyLog(c.TraceID, c.User.UID, "NoteModify", params.Path, params.Vault)
 
@@ -662,6 +666,13 @@ func (h *NoteWSHandler) NoteRename(c *pkgapp.WebsocketClient, msg *pkgapp.WebSoc
 		return
 	}
 
+	// Only the new path is checked: renaming a junk entry to a normal name stays allowed.
+	// 只检查新路径：把垃圾条目改名为正常名字仍然放行。
+	if h.rejectsSystemJunk(params.Path) {
+		h.respondSystemJunk(c, params.Path)
+		return
+	}
+
 	pkgapp.NoteModifyLog(c.TraceID, c.User.UID, "NoteRename", params.Path, params.Vault)
 
 	uid := c.User.UID
@@ -1065,6 +1076,16 @@ func (h *NoteWSHandler) doNoteSync(c *pkgapp.WebsocketClient, params *dto.NoteSy
 						//当忽略时间并合并或手动合并时,登记需要合并的, 通知客户端上传笔记
 						case "ignoreTimeMerge", "manualMerge":
 
+							// Both sides hold this note and the merge strategies ask the client to
+							// upload. A junk entry is never requested, and must not be registered in
+							// the merge table since it can never be uploaded. The newTimeMerge /
+							// default delivery below is untouched.
+							// 双端都有该笔记，且合并策略要求客户端上传。垃圾条目不要求上传，也不登记
+							// 到合并表，因为它永远不会被上传。下方 newTimeMerge / 默认的下发不受影响。
+							if !h.requestUploadBothSides(note.Path) {
+								continue
+							}
+
 							c.DiffMergePathsMu.Lock()
 							c.DiffMergePaths[note.Path] = pkgapp.DiffMergeEntry{CreatedAt: time.Now()}
 							c.DiffMergePathsMu.Unlock()
@@ -1108,6 +1129,15 @@ func (h *NoteWSHandler) doNoteSync(c *pkgapp.WebsocketClient, params *dto.NoteSy
 					} else {
 						// Client note is newer than server, notify client to upload note
 						// 客户端笔记 比服务端笔记新, 通知客户端上传笔记
+
+						// A junk entry is never requested, and must not be registered in the merge
+						// table since it can never be uploaded. Server-newer delivery above is
+						// untouched.
+						// 垃圾条目不要求上传，也不登记到合并表，因为它永远不会被上传。
+						// 上方「服务端更新则下发」不受影响。
+						if !h.requestUploadBothSides(note.Path) {
+							continue
+						}
 
 						if c.OfflineSyncStrategy() == "ignoreTimeMerge" || c.OfflineSyncStrategy() == "newTimeMerge" || c.OfflineSyncStrategy() == "manualMerge" {
 							c.DiffMergePathsMu.Lock()
@@ -1172,6 +1202,14 @@ func (h *NoteWSHandler) doNoteSync(c *pkgapp.WebsocketClient, params *dto.NoteSy
 	lastTime = syncStartTime
 	if len(cNotesKeys) > 0 {
 		for pathHash := range cNotesKeys {
+			// Junk files are never asked for: old clients report local junk every round, and
+			// the upload would only be rejected at the write entry point. Checked before the
+			// entry lookup so this spot does not collide with other changes here.
+			// 不要求客户端上传垃圾文件：旧客户端每轮都会上报本地垃圾文件，上传只会在写入口被拒收。
+			// 放在取条目之前，避免与此处其它改动冲突。
+			if !h.requestUpload(cNotes[pathHash].Path) {
+				continue
+			}
 			note := cNotes[pathHash]
 
 			if c.OfflineSyncStrategy() == "ignoreTimeMerge" || c.OfflineSyncStrategy() == "newTimeMerge" || c.OfflineSyncStrategy() == "manualMerge" {

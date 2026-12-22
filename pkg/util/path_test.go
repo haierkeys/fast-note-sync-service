@@ -100,3 +100,47 @@ func TestSanitizeFilenameComponent(t *testing.T) {
 	assert.Equal(t, "unnamed", SanitizeFilenameComponent("..."))
 	assert.Equal(t, "unnamed", SanitizeFilenameComponent(""))
 }
+
+func TestIsSystemJunkFile(t *testing.T) {
+	// OS junk: matched whole-name, case-insensitive, at any depth, either separator.
+	// 系统垃圾文件：整段匹配、大小写不敏感、任意深度、两种分隔符。
+	junk := []string{
+		".DS_Store",
+		"folder/.DS_Store",
+		"folder/sub/.ds_store",
+		"Thumbs.db",
+		"attachments/THUMBS.DB",
+		"desktop.ini",
+		"notes/Desktop.INI",
+		`folder\.DS_Store`,
+		"._note.md",
+		"attachments/._image.png",
+		"._.DS_Store",
+	}
+	for _, p := range junk {
+		assert.True(t, IsSystemJunkFile(p), "expected junk: %q", p)
+	}
+
+	// Not junk: normal hidden files, names merely containing junk substrings,
+	// junk names used only as a directory component, and empty paths.
+	// 非垃圾文件：正常隐藏文件、只是含有垃圾字样的文件名、垃圾名仅作目录段、空路径。
+	notJunk := []string{
+		".gitignore",
+		".obsidian/app.json",
+		".trash/note.md",
+		".env",
+		"notes.md",
+		"my._notes.md",
+		"foo._.bar.md",
+		"notes._",
+		"DS_Store",
+		".DS_Store.bak",
+		"Thumbs.db/notes.md",
+		"desktop.ini/settings.json",
+		"",
+		"folder/",
+	}
+	for _, p := range notJunk {
+		assert.False(t, IsSystemJunkFile(p), "expected not junk: %q", p)
+	}
+}
