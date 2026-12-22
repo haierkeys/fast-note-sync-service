@@ -419,8 +419,8 @@ func (s *noteService) ModifyOrCreate(ctx context.Context, uid int64, params *dto
 				return &result{isNew: isNew, dto: s.domainToDTO(note)}, nil
 			}
 			// If content is consistent but modification time is different, only update modification time
-			// 检查内容是否一致但修改时间不同，则只更新修改时间
-			if mtimeCheck && note.Mtime < params.Mtime && note.ContentHash == params.ContentHash {
+			// 检查内容是否一致但修改时间不同，则只更新修改时间（墓碑记录不走此分支，须经下方墓碑闸门）
+			if mtimeCheck && note.Action != domain.NoteActionDelete && note.Mtime < params.Mtime && note.ContentHash == params.ContentHash {
 				err := s.noteRepo.UpdateActionMtime(ctx, domain.NoteActionModify, params.Mtime, note.ID, uid)
 				if err != nil {
 					return nil, code.ErrorDBQuery.WithDetails(err.Error())
@@ -437,9 +437,11 @@ func (s *noteService) ModifyOrCreate(ctx context.Context, uid int64, params *dto
 			var action domain.NoteAction
 			if note.Action == domain.NoteActionDelete {
 				// 墓碑闸门：已被服务端删除的记录，只有未判定为"陈旧重报"的上传
-				// 才允许复活。陈旧 = mtime 与 ctime 都无法证明晚于删除时刻（含容差）。
+				// 才允许复活。陈旧 = 内容与墓碑一致（原样重报），且 mtime 与 ctime
+				// 都无法证明晚于删除时刻（含容差）。内容不同说明客户端有服务端未见过的
+				// 修改，按正常上传复活，避免调用方补发删除导致这份修改丢失。
 				// 典型场景：客户端本地状态失效后全量重报历史文件，把服务端删除顶回来。
-				if isStaleRevive(params.Mtime, params.Ctime, note.UpdatedTimestamp) {
+				if note.ContentHash == params.ContentHash && isStaleRevive(params.Mtime, params.Ctime, note.UpdatedTimestamp) {
 					zap.L().Info("stale revive rejected",
 						zap.Int64(logger.FieldUID, uid),
 						zap.String(logger.FieldPath, note.Path),
