@@ -39,6 +39,11 @@ func (h *SettingWSHandler) SettingModify(c *pkgapp.WebsocketClient, msg *pkgapp.
 		return
 	}
 
+	if h.rejectsSystemJunk(params.Path) {
+		h.respondSystemJunk(c, params.Path)
+		return
+	}
+
 	ctx := c.Context()
 
 	pkgapp.NoteModifyLog(c.TraceID, c.User.UID, "SettingModify", params.Path, params.Vault)
@@ -500,6 +505,14 @@ func (h *SettingWSHandler) doSettingSync(c *pkgapp.WebsocketClient, params *dto.
 						// 将消息添加到队列而非立即发送
 						// 服务端文件 mtime 小于链接端文件 mtime，则通知连接端更新
 						// 将消息添加到队列而非立即发送
+						// Both sides hold this entry with the client copy newer. A junk entry is never
+						// requested: the write entry would reject it. Server-newer delivery above is
+						// untouched.
+						// 双端都有该条目且客户端版本更新。垃圾条目不要求上传：写入口会拒收。
+						// 上方「服务端更新则下发」不受影响。
+						if !h.requestUploadBothSides(s.Path) {
+							continue
+						}
 						messageQueue = append(messageQueue, dto.WSQueuedMessage{
 						Context: params.Context,
 							Action: SettingSyncNeedUpload,
@@ -553,6 +566,14 @@ func (h *SettingWSHandler) doSettingSync(c *pkgapp.WebsocketClient, params *dto.
 	lastTime = syncStartTime
 	hasWritePermission := pkgapp.VerifyPermissions(c.Scope, "ws", c.ClientType(), "config_w")
 	for pathHash := range cSettingsKeys {
+		// Junk files are never asked for: old clients report local junk every round, and
+		// the upload would only be rejected at the write entry point. Checked before the
+		// entry lookup so this spot does not collide with other changes here.
+		// 不要求客户端上传垃圾文件：旧客户端每轮都会上报本地垃圾文件，上传只会在写入口被拒收。
+		// 放在取条目之前，避免与此处其它改动冲突。
+		if !h.requestUpload(cSettings[pathHash].Path) {
+			continue
+		}
 		s := cSettings[pathHash]
 		// Add message to queue instead of sending immediately
 		// 将消息添加到队列而非立即发送

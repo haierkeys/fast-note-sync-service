@@ -82,3 +82,31 @@ func TestLoadConfigHttpfsIsEnableDefaultsFalseAndRespectsTrue(t *testing.T) {
 	require.NotNil(t, enabledCfg.Storage.LocalFS.HttpfsIsEnable)
 	require.True(t, *enabledCfg.Storage.LocalFS.HttpfsIsEnable)
 }
+
+func TestLoadConfigSyncExcludeSystemJunkDefaultsFalseAndRespectsExplicit(t *testing.T) {
+	// Unset: defaults to false so existing deployments keep syncing junk files as before.
+	// 未设置：默认 false，现有部署照旧同步垃圾文件。
+	emptyPath := filepath.Join(t.TempDir(), "empty.yaml")
+	require.NoError(t, os.WriteFile(emptyPath, []byte("{}\n"), 0644))
+	emptyCfg, _, err := LoadConfig(emptyPath)
+	require.NoError(t, err)
+	require.NotNil(t, emptyCfg.App.SyncExcludeSystemJunk)
+	require.False(t, emptyCfg.App.SyncExcludeSystemJunkEnabled())
+
+	// Explicit true enables rejection at write entry points.
+	// 显式 true 开启写入口拒收。
+	enabledPath := filepath.Join(t.TempDir(), "enabled.yaml")
+	require.NoError(t, os.WriteFile(enabledPath, []byte("app:\n  sync-exclude-system-junk: true\n"), 0644))
+	enabledCfg, _, err := LoadConfig(enabledPath)
+	require.NoError(t, err)
+	require.True(t, enabledCfg.App.SyncExcludeSystemJunkEnabled())
+
+	// Explicit false must survive the defaults.Set pass (not be flipped back).
+	// 显式 false 必须经过 defaults.Set 后仍然保留（不被改回）。
+	disabledPath := filepath.Join(t.TempDir(), "disabled.yaml")
+	require.NoError(t, os.WriteFile(disabledPath, []byte("app:\n  sync-exclude-system-junk: false\n"), 0644))
+	disabledCfg, _, err := LoadConfig(disabledPath)
+	require.NoError(t, err)
+	require.NotNil(t, disabledCfg.App.SyncExcludeSystemJunk)
+	require.False(t, disabledCfg.App.SyncExcludeSystemJunkEnabled())
+}

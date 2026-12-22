@@ -112,6 +112,14 @@ app:
   # 下行同步流水线窗口大小（0 = 禁用窗口，退回逐页 stop-and-wait，作为运行时回滚开关）
   # Download sync pipeline window size (0 = disable window, fall back to per-page stop-and-wait; runtime rollback switch)
   pipeline-window-down: 4
+  # 是否拒收系统垃圾文件（.DS_Store、Thumbs.db、desktop.ini、._*），默认 false，与旧版本行为一致。
+  # 开启后客户端上传这些文件时会收到 444 错误并跳过，同步清单比对也不再要求客户端上传它们；
+  # 服务端已有的垃圾条目仍可正常读取和删除。只按文件名判断，用户自己创建的同名文件也会被拒收。
+  # Whether to reject system junk files (.DS_Store, Thumbs.db, desktop.ini, ._*). Defaults to false,
+  # matching older versions. When enabled, uploads of these files get a 444 error and are skipped, and
+  # sync manifests no longer ask the client to upload them; junk entries already stored on the server
+  # stay readable and deletable. The check is name-based: user files with one of these names are rejected too.
+  sync-exclude-system-junk: false
   # Worker Pool 最大工作协程数
   # Worker Pool maximum number of worker goroutines
   worker-pool-max-workers: 100

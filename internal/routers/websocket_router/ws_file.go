@@ -161,6 +161,10 @@ func (h *FileWSHandler) FileUploadCheck(c *pkgapp.WebsocketClient, msg *pkgapp.W
 		c.ToResponse(code.ErrorInvalidPath)
 		return
 	}
+	if h.rejectsSystemJunk(params.Path) {
+		h.respondSystemJunk(c, params.Path)
+		return
+	}
 
 	ctx := c.Context()
 
@@ -507,6 +511,13 @@ func (h *FileWSHandler) FileRename(c *pkgapp.WebsocketClient, msg *pkgapp.WebSoc
 	valid, errs := c.BindAndValidWithAction(msg.Type, msg.Data, params)
 	if !valid {
 		h.respondErrorWithData(c, code.ErrorInvalidParams.WithDetails(errs.ErrorsToString()), errs, errs.MapsToString(), "websocket_router.file.FileRename.BindAndValid", msg)
+		return
+	}
+
+	// Only the new path is checked: renaming a junk entry to a normal name stays allowed.
+	// 只检查新路径：把垃圾条目改名为正常名字仍然放行。
+	if h.rejectsSystemJunk(params.Path) {
+		h.respondSystemJunk(c, params.Path)
 		return
 	}
 
@@ -989,6 +1000,15 @@ func (h *FileWSHandler) doFileSync(c *pkgapp.WebsocketClient, params *dto.FileSy
 						needModifyCount++
 					} else {
 						// 服务端修改时间比客户端旧, 通知客户端上传文件
+						// Both sides hold this entry with the client copy newer. A junk entry is
+						// never requested: that would allocate an upload session here whose chunks
+						// are then rejected at the write entry. Server-newer delivery above is
+						// untouched.
+						// 双端都有该条目且客户端版本更新。垃圾条目不要求上传：否则这里会先
+						// 创建上传会话，而分片会在写入口被拒收。上方「服务端更新则下发」不受影响。
+						if !h.requestUploadBothSides(file.Path) {
+							continue
+						}
 						if pkgapp.VerifyPermissions(c.Scope, "ws", c.ClientType(), "file_w") {
 							session, ferr := h.handleFileUploadSessionCreate(c, params.Vault, cFile.Path, cFile.PathHash, cFile.ContentHash, cFile.Size, file.Ctime, cFile.Mtime, params.Context)
 							if ferr != nil {
@@ -1062,6 +1082,14 @@ func (h *FileWSHandler) doFileSync(c *pkgapp.WebsocketClient, params *dto.FileSy
 	if len(cFilesKeys) > 0 {
 		hasWritePermission := pkgapp.VerifyPermissions(c.Scope, "ws", c.ClientType(), "file_w")
 		for pathHash := range cFilesKeys {
+			// Junk files are never asked for: old clients report local junk every round, and
+			// asking would allocate an upload session only to be rejected at the write entry.
+			// Kept above the entry lookup so this spot does not collide with other changes here.
+			// 不要求客户端上传垃圾文件：旧客户端每轮都会上报本地垃圾文件，要求上传只会
+			// 创建一个随后在写入口被拒收的上传会话。放在取条目之前，避免与此处其它改动冲突。
+			if !h.requestUpload(cFiles[pathHash].Path) {
+				continue
+			}
 			file := cFiles[pathHash]
 			// Create upload session and return FileUpload message
 			// 创建上传会话并返回 FileUpload 消息

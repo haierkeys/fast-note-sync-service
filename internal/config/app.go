@@ -103,6 +103,27 @@ type AppSettings struct {
 	// PipelineWindowDown pv>=2 连接协商的下行滑动窗口大小；0 表示禁用窗口（stop-and-wait，与 3.6.0 前行为一致）。读取处钳制到 [0,16]。
 	// 与 PipelineWindowUp 相同的「显式 0 vs 未写」原因，使用 *int。
 	PipelineWindowDown *int `yaml:"pipeline-window-down" default:"4"`
+
+	// SyncExcludeSystemJunk rejects OS junk files (.DS_Store, Thumbs.db, desktop.ini, "._*")
+	// at WebSocket write entry points when true. Defaults to false so existing
+	// deployments keep their current behavior; junk files already stored stay readable
+	// and deletable. MUST be *bool, not bool: LoadConfig runs defaults.Set after
+	// yaml.Unmarshal, and a plain bool can't distinguish an explicit `false` from an
+	// unset field.
+	// SyncExcludeSystemJunk 为 true 时在 WebSocket 写入口拒收系统垃圾文件（.DS_Store、
+	// Thumbs.db、desktop.ini、"._*"）。默认 false，现有部署保持原有行为；库里已有的
+	// 垃圾条目仍可读取和删除。必须用 *bool 而非 bool：LoadConfig 在 yaml.Unmarshal
+	// 之后会再次 defaults.Set，普通 bool 无法区分显式 `false` 与未写字段。
+	SyncExcludeSystemJunk *bool `yaml:"sync-exclude-system-junk" default:"false"`
+}
+
+// SyncExcludeSystemJunkEnabled reports whether OS junk files should be rejected at
+// WebSocket write entry points. A nil pointer (config built without LoadConfig) falls
+// back to false, matching the documented default.
+// SyncExcludeSystemJunkEnabled 返回是否在 WebSocket 写入口拒收系统垃圾文件。
+// nil 指针（未经 LoadConfig 构造的配置）回退为 false，与文档默认值一致。
+func (a AppSettings) SyncExcludeSystemJunkEnabled() bool {
+	return a.SyncExcludeSystemJunk != nil && *a.SyncExcludeSystemJunk
 }
 
 // clampWindow clamps a pipeline window size to [0, max]; negative values are treated as 0
