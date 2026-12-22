@@ -209,6 +209,11 @@ func (h *FileHandler) Delete(c *gin.Context) {
 
 	response.ToResponse(code.Success.WithData(file))
 
+	// 幂等重复删除未写库时不再向其他设备广播删除
+	if file.Unchanged {
+		return
+	}
+
 	h.WSS.BroadcastToUser(uid, code.Success.WithData(
 		dto.FileSyncDeleteMessage{
 			Path:     file.Path,
