@@ -5,6 +5,7 @@ package service
 import (
 	"context"
 	"fmt"
+	"html"
 	"mime"
 	"net/http"
 	"net/url"
@@ -1030,6 +1031,16 @@ func (s *shareService) resolveSharedFileReference(ctx context.Context, uid int64
 		}
 	}
 
+	// The basename fallback must search with the same percent-decoded name
+	// that buildSharePathCandidates already applies to the exact-path
+	// lookups; otherwise an encoded ref such as "Pasted%20image%201.png"
+	// never matches the literal Obsidian path stored in the file table (#501).
+	// 按文件名回退查找时，须先对引用做与精确路径候选相同的百分号解码，
+	// 否则 "Pasted%20image%201.png" 这类编码引用永远匹配不上文件表中保存的
+	// Obsidian 原始字面路径（#501）。
+	if decoded, err := url.PathUnescape(ref); err == nil && decoded != "" {
+		ref = decoded
+	}
 	normalizedRef := normalizeShareVaultPath(ref)
 	if normalizedRef != "" && !strings.Contains(normalizedRef, "/") {
 		file, err := s.fileRepo.GetByPathLike(ctx, normalizedRef, vaultID, uid)
@@ -1238,6 +1249,24 @@ func rewriteMarkdownImageLinks(content string, fileRefs map[string]*domain.File,
 			return `<video src="` + apiURL + `" controls style="max-width:100%"></video>`
 		case "audio":
 			return `<audio src="` + apiURL + `" controls></audio>`
+		case "":
+			// Non-media attachment (e.g. `![](notes.txt)`): render a download
+			// link instead of a broken <img>, matching the wiki-style `![[]]`
+			// rewriter above. The alt text (or file path) becomes the label and
+			// is HTML-escaped because it is user-authored note content (#501).
+			// A file record without a path cannot be classified, so leave it
+			// on the image default below to keep the previous behaviour.
+			// 普通附件（如 `![](notes.txt)`）：输出下载链接而不是坏掉的 <img>，
+			// 与上方 wiki 风格 `![[]]` 重写器一致。链接文字取 alt（为空时取
+			// 文件路径），因其来自用户笔记内容，须做 HTML 转义（#501）。
+			// 没有路径的文件记录无法判定类型，交由下方图片默认分支维持原行为。
+			if file.Path != "" {
+				label := alt
+				if label == "" {
+					label = file.Path
+				}
+				return `<a href="` + apiURL + `" target="_blank">📎 ` + html.EscapeString(label) + `</a>`
+			}
 		}
 
 		// Image (default) — preserve the original markdown image form, only
