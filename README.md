@@ -217,6 +217,8 @@ The default configuration file is `config.yaml`. The application automatically s
 
 View the complete configuration example: [config/config.yaml](https://github.com/haierkeys/fast-note-sync-service/blob/master/config/config.yaml)
 
+Deployment and operations guides: [Configuration Reference](docs/runbook/configuration.en.md) · [Reverse Proxy and Private-Network Access](docs/runbook/reverse-proxy.en.md) · [Upgrade Guide](docs/runbook/upgrade.en.md) · [Troubleshooting](docs/runbook/troubleshooting.en.md)
+
 ## 🌐 Nginx Reverse Proxy Example
 
 View the complete configuration example: [https-nginx-example.conf](https://github.com/haierkeys/fast-note-sync-service/blob/master/scripts/https-nginx-example.conf)
