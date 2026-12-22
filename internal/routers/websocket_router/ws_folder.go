@@ -291,7 +291,20 @@ func (h *FolderWSHandler) doFolderSync(c *pkgapp.WebsocketClient, params *dto.Fo
 
 			// 墓碑闸门：服务端已删除的目录不得被客户端上报复活
 			// （客户端快照失效后的全量重报会把删除顶回来，是复活拉锯的主要目录通道）。
-			if deleted, err := folderSvc.IsDeleted(ctx, uid, params.Vault, folder.PathHash); err == nil && deleted {
+			// 查询出错时同样跳过（保守）：漏报一个目录可由下轮同步补上，
+			// 错误放行则会把墓碑翻回 create 并广播到所有设备（#152）。
+			// On lookup error skip too (conservative): a missed folder is repaired by the
+			// next sync round, while a wrong allow-through resurrects the tombstone and
+			// broadcasts it to every device (#152).
+			deleted, err := folderSvc.IsDeleted(ctx, uid, params.Vault, folder.PathHash)
+			if err != nil {
+				h.App.Logger().Warn("websocket_router.folder.FolderSync.IsDeleted failed, skip folder",
+					zap.String(logpkg.FieldTraceID, c.TraceID),
+					zap.String(logpkg.FieldPath, folder.Path),
+					zap.Error(err))
+				continue
+			}
+			if deleted {
 				h.App.Logger().Debug("websocket_router.folder.FolderSync.skipDeletedFolder",
 					zap.String(logpkg.FieldTraceID, c.TraceID),
 					zap.String(logpkg.FieldPath, folder.Path))
