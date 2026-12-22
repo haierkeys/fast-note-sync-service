@@ -736,6 +736,9 @@ func (h *FileWSHandler) FileSync(c *pkgapp.WebsocketClient, msg *pkgapp.WebSocke
 }
 
 func (h *FileWSHandler) doFileSync(c *pkgapp.WebsocketClient, params *dto.FileSyncRequest) {
+	// 新一轮同步取代本连接该类型的旧轮：清理旧轮残留的下行分页条目
+	// A new round supersedes this connection's old rounds of the same type: drop their entries.
+	syncDownloadDropStale(connDone(c), "file", params.Context)
 	ctx := c.Context()
 
 	pkgapp.NoteModifyLog(c.TraceID, c.User.UID, "FileSync", "", params.Vault)
@@ -1092,19 +1095,11 @@ func (h *FileWSHandler) doFileSync(c *pkgapp.WebsocketClient, params *dto.FileSy
 		}
 	}
 
-	// Send FileSyncEnd message
-	// 发送 FileSyncEnd 消息
-	c.ToResponse(code.Success.WithData(
-		dto.FileSyncEndMessage{
-			LastTime:           lastTime,
-			NeedUploadCount:    needUploadCount,
-			NeedModifyCount:    needModifyCount,
-			NeedSyncMtimeCount: needSyncMtimeCount,
-			NeedDeleteCount:    needDeleteCount,
-		},
-	).WithVault(params.Vault).WithContext(params.Context), FileSyncEnd)
-
-	// 在 End 消息后，启动受控分页发送流程
+	// 先登记分页队列，再发结束消息：客户端收到结束消息会立刻回首个分页确认，
+	// 开启并行处理时该确认可能抢在登记之前到达，被当作找不到队列丢弃，本轮下载就此卡住。
+	// Register the paged queue before sending the End message: the client acks the first page
+	// as soon as End arrives, and with parallel dispatch that ack could land before the queue
+	// was stored, be dropped as "entry not found" and stall the whole download round.
 	if len(messageQueue) > 0 {
 		pageSize := h.App.Config().App.SyncDownChunkNum
 		if pageSize <= 0 {
@@ -1129,6 +1124,18 @@ func (h *FileWSHandler) doFileSync(c *pkgapp.WebsocketClient, params *dto.FileSy
 		syncDownloadStore(params.Context, "file", entry)
 		// 默认不自动发送，等待客户端拉取
 	}
+
+	// Send FileSyncEnd message
+	// 发送 FileSyncEnd 消息
+	c.ToResponse(code.Success.WithData(
+		dto.FileSyncEndMessage{
+			LastTime:           lastTime,
+			NeedUploadCount:    needUploadCount,
+			NeedModifyCount:    needModifyCount,
+			NeedSyncMtimeCount: needSyncMtimeCount,
+			NeedDeleteCount:    needDeleteCount,
+		},
+	).WithVault(params.Vault).WithContext(params.Context), FileSyncEnd)
 }
 
 // FileSyncPageAck handles WebSocket messages for client page ACK
@@ -1143,14 +1150,7 @@ func (h *FileWSHandler) FileSyncPageAck(c *pkgapp.WebsocketClient, msg *pkgapp.W
 
 	entry, ok := syncDownloadGet(params.Context, "file")
 	if !ok {
-		h.App.Logger().Warn("FileSyncPageAck: sync download entry not found",
-			zap.String(logger.FieldTraceID, c.TraceID),
-			zap.String("context", params.Context))
-		// When the in-memory context has expired (e.g., server restart or TTL eviction),
-		// reply with an empty FileSyncEnd so the client resets pagination state and avoids a 15s resend loop.
-		// 内存态 context 失效（服务重启/TTL 回收）时，主动回一条全 0 counts 的 FileSyncEnd，
-		// 避免客户端陷入每 15 秒重发的死循环，使其重置分页状态并重新协商。
-		c.ToResponse(code.Success.WithData(dto.FileSyncEndMessage{LastTime: 0}).WithVault(params.Vault).WithContext(params.Context), FileSyncEnd)
+		handleSyncPageAckNotFound(h.App.Logger(), "FileSyncPageAck", c.TraceID, params.Context)
 		return
 	}
 
