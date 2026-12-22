@@ -111,14 +111,14 @@ func TestNoteService_ModifyOrCreate_StaleReviveRejected(t *testing.T) {
 		Vault:       "vault",
 		Path:        "skills/old.md",
 		PathHash:    "h1",
-		Content:     "stale re-reported content",
-		ContentHash: "stalehash",
+		Content:     "old content",
+		ContentHash: "oldhash", // 与墓碑一致：原样重报
 		Mtime:       200,
 		Ctime:       200,
 	}, true)
 
 	require.ErrorIs(t, err, code.ErrorStaleReviveRejected,
-		"Bug: mtime/ctime 均早于删除时刻的上传必须被墓碑闸门拒绝（修复前会被无条件复活）")
+		"Bug: 内容与墓碑一致、mtime/ctime 均早于删除时刻的上传必须被墓碑闸门拒绝（修复前会被无条件复活）")
 	require.Nil(t, got)
 	noteRepo.AssertNotCalled(t, "Update", mock.Anything, mock.Anything, mock.Anything)
 	noteRepo.AssertNotCalled(t, "Create", mock.Anything, mock.Anything, mock.Anything)
@@ -213,7 +213,7 @@ func TestFileService_UpdateOrCreate_StaleReviveRejected(t *testing.T) {
 		Vault:       "vault",
 		Path:        "skills/img.png",
 		PathHash:    "fh1",
-		ContentHash: "stalehash",
+		ContentHash: "oldfh", // 与墓碑一致：原样重报
 		SavePath:    "/tmp/test-not-written",
 		Size:        5,
 		Ctime:       200,
@@ -260,42 +260,180 @@ func TestFileService_UpdateOrCreate_FreshEditRevivesDeletedFile(t *testing.T) {
 // Section D：目录侧墓碑判定（doFolderSync 用它拦截旧上报复活）
 // ---------------------------------------------------------------------------
 
-func TestFolderService_IsDeleted(t *testing.T) {
+func TestFolderService_IsStaleRevive(t *testing.T) {
 	ctx := context.Background()
 
-	t.Run("tombstone record reports deleted", func(t *testing.T) {
-		repo := new(domainmocks.MockFolderRepository)
-		repo.On("GetByPathHash", mock.Anything, "fh1", int64(1), int64(1)).
-			Return(&domain.Folder{ID: 3, Action: domain.FolderActionDelete}, nil)
+	cases := []struct {
+		name   string
+		folder *domain.Folder
+		err    error
+		mtime  int64
+		want   bool
+	}{
+		{"tombstone, stale report -> stale", &domain.Folder{ID: 3, Action: domain.FolderActionDelete, UpdatedTimestamp: testDeletedAt}, nil, testDeletedAt - 10_000_000, true},
+		{"tombstone, no mtime reported -> stale", &domain.Folder{ID: 3, Action: domain.FolderActionDelete, UpdatedTimestamp: testDeletedAt}, nil, 0, true},
+		{"tombstone, re-created after deletion -> fresh", &domain.Folder{ID: 3, Action: domain.FolderActionDelete, UpdatedTimestamp: testDeletedAt}, nil, testDeletedAt + 60_000, false},
+		{"tombstone, mtime within tolerance -> fresh", &domain.Folder{ID: 3, Action: domain.FolderActionDelete, UpdatedTimestamp: testDeletedAt}, nil, testDeletedAt - staleReviveToleranceMs, false},
+		{"active record -> not stale", &domain.Folder{ID: 3, Action: domain.FolderActionCreate, UpdatedTimestamp: testDeletedAt}, nil, 0, false},
+		{"missing record -> not stale", nil, gorm.ErrRecordNotFound, 0, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			repo := new(domainmocks.MockFolderRepository)
+			repo.On("GetByPathHash", mock.Anything, "fh1", int64(1), int64(1)).Return(tc.folder, tc.err)
 
-		svc := NewFolderService(repo, nil, nil, stubVaultService{}, nil, nil, nil, nil)
+			svc := NewFolderService(repo, nil, nil, stubVaultService{}, nil, nil, nil, nil)
 
-		deleted, err := svc.IsDeleted(ctx, 1, "vault", "fh1")
-		require.NoError(t, err)
-		require.True(t, deleted, "Bug: 已删除目录（墓碑）必须报告 deleted=true，供 doFolderSync 拦截陈旧上报")
-	})
+			stale, err := svc.IsStaleRevive(ctx, 1, "vault", "fh1", tc.mtime)
+			require.NoError(t, err)
+			require.Equal(t, tc.want, stale, "Bug: 目录墓碑闸门须与笔记/文件同一 mtime 规则判定")
+		})
+	}
+}
 
-	t.Run("active record reports alive", func(t *testing.T) {
-		repo := new(domainmocks.MockFolderRepository)
-		repo.On("GetByPathHash", mock.Anything, "fh1", int64(1), int64(1)).
-			Return(&domain.Folder{ID: 3, Action: domain.FolderActionCreate}, nil)
+// ---------------------------------------------------------------------------
+// Section E：mtime-only 分支不得绕过墓碑闸门
+// 墓碑与上传 contentHash 相同、上传 mtime 大于墓碑 mtime 但早于删除时刻时，
+// 修复前会走"只更新 mtime"分支把 action 改回 modify，绕过墓碑闸门复活记录。
+// ---------------------------------------------------------------------------
 
-		svc := NewFolderService(repo, nil, nil, stubVaultService{}, nil, nil, nil, nil)
+func TestNoteService_ModifyOrCreate_MtimeOnlyBranchSkipsTombstone(t *testing.T) {
+	noteRepo := new(domainmocks.MockNoteRepository)
+	noteRepo.On("GetAllByPathHash", mock.Anything, "h1", int64(1), int64(1)).Return(deletedNoteFixture(), nil)
 
-		deleted, err := svc.IsDeleted(ctx, 1, "vault", "fh1")
-		require.NoError(t, err)
-		require.False(t, deleted)
-	})
+	svc := NewNoteService(nil, noteRepo, nil, nil, nil, nil, stubVaultService{}, stubFolderService{}, nil, nil, nil, nil)
 
-	t.Run("missing record reports alive", func(t *testing.T) {
-		repo := new(domainmocks.MockFolderRepository)
-		repo.On("GetByPathHash", mock.Anything, "fh1", int64(1), int64(1)).
-			Return(nil, gorm.ErrRecordNotFound)
+	_, got, err := svc.ModifyOrCreate(context.Background(), 1, &dto.NoteModifyOrCreateRequest{
+		Vault:       "vault",
+		Path:        "skills/old.md",
+		PathHash:    "h1",
+		Content:     "old content",
+		ContentHash: "oldhash",
+		Mtime:       200,
+		Ctime:       200,
+	}, true)
 
-		svc := NewFolderService(repo, nil, nil, stubVaultService{}, nil, nil, nil, nil)
+	require.ErrorIs(t, err, code.ErrorStaleReviveRejected,
+		"Bug: 墓碑记录不得走 mtime-only 分支，陈旧重报必须被墓碑闸门拒绝")
+	require.Nil(t, got)
+	noteRepo.AssertNotCalled(t, "UpdateActionMtime", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+	noteRepo.AssertNotCalled(t, "Update", mock.Anything, mock.Anything, mock.Anything)
+}
 
-		deleted, err := svc.IsDeleted(ctx, 1, "vault", "fh1")
-		require.NoError(t, err)
-		require.False(t, deleted)
-	})
+func TestFileService_UpdateOrCreate_MtimeOnlyBranchSkipsTombstone(t *testing.T) {
+	fileRepo := new(domainmocks.MockFileRepository)
+	fileRepo.On("GetByPathHash", mock.Anything, "fh1", int64(1), int64(1)).Return(deletedFileFixture(), nil)
+
+	svc := NewFileService(nil, fileRepo, nil, stubVaultService{}, stubFolderService{}, nil, nil, nil, nil)
+
+	_, got, err := svc.UpdateOrCreate(context.Background(), 1, &dto.FileUpdateRequest{
+		Vault:       "vault",
+		Path:        "skills/img.png",
+		PathHash:    "fh1",
+		ContentHash: "oldfh",
+		SavePath:    "/tmp/test-not-written",
+		Size:        5,
+		Ctime:       200,
+		Mtime:       200,
+	}, true)
+
+	require.ErrorIs(t, err, code.ErrorStaleReviveRejected,
+		"Bug: 墓碑文件不得走 mtime-only 分支，陈旧重报必须被墓碑闸门拒绝")
+	require.Nil(t, got)
+	fileRepo.AssertNotCalled(t, "UpdateActionMtime", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+	fileRepo.AssertNotCalled(t, "Update", mock.Anything, mock.Anything, mock.Anything)
+}
+
+// 新鲜 mtime 且内容相同：走完整复活路径（action=create），而不是 mtime-only 的 modify。
+func TestNoteService_ModifyOrCreate_FreshSameContentRevivesAsCreate(t *testing.T) {
+	noteRepo := new(domainmocks.MockNoteRepository)
+	noteRepo.On("GetAllByPathHash", mock.Anything, "h1", int64(1), int64(1)).Return(deletedNoteFixture(), nil)
+
+	updated := deletedNoteFixture()
+	updated.Action = domain.NoteActionCreate
+	noteRepo.On("Update", mock.Anything, mock.MatchedBy(func(n *domain.Note) bool {
+		return n.Action == domain.NoteActionCreate
+	}), int64(1)).Return(updated, nil)
+	noteRepo.On("CountSizeSum", mock.Anything, int64(1), int64(1)).Return(&domain.CountSizeResult{Count: 1, Size: 11}, nil).Maybe()
+
+	svc := NewNoteService(nil, noteRepo, nil, nil, nil, nil, stubVaultService{}, stubFolderService{}, nil, nil, nil, nil)
+
+	_, got, err := svc.ModifyOrCreate(context.Background(), 1, &dto.NoteModifyOrCreateRequest{
+		Vault:       "vault",
+		Path:        "skills/old.md",
+		PathHash:    "h1",
+		Content:     "old content",
+		ContentHash: "oldhash",
+		Mtime:       testDeletedAt + 60_000,
+		Ctime:       100,
+	}, true)
+
+	require.NoError(t, err)
+	require.NotNil(t, got)
+	noteRepo.AssertNotCalled(t, "UpdateActionMtime", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+}
+
+// ---------------------------------------------------------------------------
+// Section F：时间戳陈旧但内容与墓碑不同 → 放行复活（#480 复核 F-1）
+// 内容不同说明客户端有服务端未见过的修改；若拒绝并补发删除，客户端会删掉
+// 这份修改。闸门只拦原样重报。
+// ---------------------------------------------------------------------------
+
+func TestNoteService_ModifyOrCreate_StaleTimestampsDifferentContentRevives(t *testing.T) {
+	noteRepo := new(domainmocks.MockNoteRepository)
+	noteRepo.On("GetAllByPathHash", mock.Anything, "h1", int64(1), int64(1)).Return(deletedNoteFixture(), nil)
+
+	updated := deletedNoteFixture()
+	updated.Action = domain.NoteActionCreate
+	updated.ContentHash = "offlineedit"
+	noteRepo.On("Update", mock.Anything, mock.MatchedBy(func(n *domain.Note) bool {
+		return n.Action == domain.NoteActionCreate && n.ContentHash == "offlineedit"
+	}), int64(1)).Return(updated, nil)
+	noteRepo.On("CountSizeSum", mock.Anything, int64(1), int64(1)).Return(&domain.CountSizeResult{Count: 1, Size: 11}, nil).Maybe()
+
+	svc := NewNoteService(nil, noteRepo, nil, nil, nil, nil, stubVaultService{}, stubFolderService{}, nil, nil, nil, nil)
+
+	_, got, err := svc.ModifyOrCreate(context.Background(), 1, &dto.NoteModifyOrCreateRequest{
+		Vault:       "vault",
+		Path:        "skills/old.md",
+		PathHash:    "h1",
+		Content:     "offline edit",
+		ContentHash: "offlineedit",
+		Mtime:       200,
+		Ctime:       200,
+	}, true)
+
+	require.NoError(t, err, "Bug: 内容与墓碑不同的上传必须按正常上传复活，不得拒绝后补发删除")
+	require.NotNil(t, got)
+	noteRepo.AssertCalled(t, "Update", mock.Anything, mock.AnythingOfType("*domain.Note"), int64(1))
+}
+
+func TestFileService_UpdateOrCreate_StaleTimestampsDifferentContentRevives(t *testing.T) {
+	fileRepo := new(domainmocks.MockFileRepository)
+	fileRepo.On("GetByPathHash", mock.Anything, "fh1", int64(1), int64(1)).Return(deletedFileFixture(), nil)
+
+	updated := deletedFileFixture()
+	updated.Action = domain.FileActionCreate
+	updated.ContentHash = "offlineedit"
+	fileRepo.On("Update", mock.Anything, mock.MatchedBy(func(f *domain.File) bool {
+		return f.Action == domain.FileActionCreate && f.ContentHash == "offlineedit"
+	}), int64(1)).Return(updated, nil)
+	fileRepo.On("CountSizeSum", mock.Anything, int64(1), int64(1)).Return(&domain.CountSizeResult{Count: 1, Size: 5}, nil).Maybe()
+
+	svc := NewFileService(nil, fileRepo, nil, stubVaultService{}, stubFolderService{}, nil, nil, nil, nil)
+
+	_, got, err := svc.UpdateOrCreate(context.Background(), 1, &dto.FileUpdateRequest{
+		Vault:       "vault",
+		Path:        "skills/img.png",
+		PathHash:    "fh1",
+		ContentHash: "offlineedit",
+		SavePath:    "/tmp/test-not-written",
+		Size:        5,
+		Ctime:       200,
+		Mtime:       200,
+	}, true)
+
+	require.NoError(t, err, "Bug: 附件内容与墓碑不同的上传必须按正常上传复活")
+	require.NotNil(t, got)
+	fileRepo.AssertCalled(t, "Update", mock.Anything, mock.AnythingOfType("*domain.File"), int64(1))
 }

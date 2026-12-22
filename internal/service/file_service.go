@@ -278,8 +278,8 @@ func (s *fileService) UpdateOrCreate(ctx context.Context, uid int64, params *dto
 			}
 
 			// If content is consistent but modification time is different, only update modification time
-			// 检查内容是否一致但修改时间不同，则只更新修改时间
-			if mtimeCheck && file.Mtime < params.Mtime && file.ContentHash == params.ContentHash {
+			// 检查内容是否一致但修改时间不同，则只更新修改时间（墓碑记录不走此分支，须经下方墓碑闸门）
+			if mtimeCheck && file.Action != domain.FileActionDelete && file.Mtime < params.Mtime && file.ContentHash == params.ContentHash {
 				err := s.fileRepo.UpdateActionMtime(ctx, domain.FileActionModify, params.Mtime, file.ID, uid)
 				if err != nil {
 					return nil, code.ErrorDBQuery.WithDetails(err.Error())
@@ -302,8 +302,9 @@ func (s *fileService) UpdateOrCreate(ctx context.Context, uid int64, params *dto
 			// 设置 action
 			var action domain.FileAction
 			if file.Action == domain.FileActionDelete {
-				// 墓碑闸门（与笔记侧同一策略）：陈旧重报不得复活已删文件。
-				if isStaleRevive(params.Mtime, params.Ctime, file.UpdatedTimestamp) {
+				// 墓碑闸门（与笔记侧同一策略）：内容与墓碑一致的陈旧重报不得复活已删文件；
+				// 内容不同按正常上传复活。
+				if file.ContentHash == params.ContentHash && isStaleRevive(params.Mtime, params.Ctime, file.UpdatedTimestamp) {
 					zap.L().Info("stale revive rejected",
 						zap.Int64(logger.FieldUID, uid),
 						zap.String(logger.FieldPath, file.Path),
