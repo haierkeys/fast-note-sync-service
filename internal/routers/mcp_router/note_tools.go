@@ -198,7 +198,10 @@ func registerNoteTools(srv *mcpsrv.MCPServer, appContainer *app.App, wss *pkgapp
 			return mcp.NewToolResultError(err.Error()), nil
 		}
 
-		wss.BroadcastToUser(uid, code.Success.WithData(note).WithVault(vault), "NoteSyncDelete")
+		// 幂等重复删除未写库时不再向其他设备广播删除
+		if !note.Unchanged {
+			wss.BroadcastToUser(uid, code.Success.WithData(note).WithVault(vault), "NoteSyncDelete")
+		}
 		fallback := fmt.Sprintf("Deleted note: %s", note.Path)
 		return mcp.NewToolResultStructured(mcpNoteMutationOutput{
 			Vault:     vault,

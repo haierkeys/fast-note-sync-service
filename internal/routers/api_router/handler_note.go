@@ -333,6 +333,12 @@ func (h *NoteHandler) Delete(c *gin.Context) {
 	}
 
 	response.ToResponse(code.Success.WithData(note))
+
+	// 幂等重复删除未写库时不再向其他设备广播删除
+	if note.Unchanged {
+		return
+	}
+
 	h.WSS.BroadcastToUser(uid, code.Success.WithData(note).WithVault(params.Vault), "NoteSyncDelete")
 }
 

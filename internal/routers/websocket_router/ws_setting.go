@@ -175,6 +175,10 @@ func (h *SettingWSHandler) SettingDelete(c *pkgapp.WebsocketClient, msg *pkgapp.
 		Path:     setting.Path,
 		PathHash: setting.PathHash,
 	}).WithVault(params.Vault).WithContext(params.Context), string(SettingDeleteAck))
+	// 记录不存在或已删除（幂等重复删除）：只回 Ack，不广播，避免向其他设备重复下发删除
+	if setting.Unchanged {
+		return
+	}
 	c.BroadcastResponse(code.Success.WithData(
 		dto.SettingSyncDeleteMessage{
 			Path:             setting.Path,
@@ -354,6 +358,10 @@ func (h *SettingWSHandler) doSettingSync(c *pkgapp.WebsocketClient, params *dto.
 
 				// 记录客户端已主动删除的 PathHash,避免重复下发
 				cDelSettingsKeys[delSetting.PathHash] = struct{}{}
+				// 与单条删除入口一致：幂等删除只保留排除记录，不重复广播。
+				if setting.Unchanged {
+					continue
+				}
 				// Broadcast deletion to other clients
 				// 将删除消息广播给其他客户端
 				c.BroadcastResponse(code.Success.WithData(
@@ -362,21 +370,8 @@ func (h *SettingWSHandler) doSettingSync(c *pkgapp.WebsocketClient, params *dto.
 					},
 				).WithVault(params.Vault), true, SettingSyncDelete)
 			} else {
-				h.App.Logger().Debug("websocket_router.setting.SettingSync.SettingService.Get check failed (not found or already deleted), broadcasting delete anyway",
-					zap.String(logger.FieldTraceID, c.TraceID),
-					zap.String("pathHash", delSetting.PathHash))
-
-				// Record PathHash
-				// 记录 PathHash
+				// 不存在或已删除：仍排除客户端主动删除的路径，但不向其他端广播。
 				cDelSettingsKeys[delSetting.PathHash] = struct{}{}
-
-				// Broadcast deletion with available info (Path)
-				// 使用现有信息(Path)广播删除
-				c.BroadcastResponse(code.Success.WithData(
-					dto.SettingSyncDeleteMessage{
-						Path: delSetting.Path,
-					},
-				).WithVault(params.Vault), true, SettingSyncDelete)
 			}
 
 		}

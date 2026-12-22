@@ -207,9 +207,17 @@ func (s *folderService) Delete(ctx context.Context, uid int64, params *dto.Folde
 	f, err := s.folderRepo.GetByPathHash(ctx, params.PathHash, vaultID, uid)
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return nil, code.ErrorFolderNotFound
+			// 幂等：记录不存在 → 用请求参数构造成功 DTO（调用方据此只回 Ack、不广播）
+			return &dto.FolderDTO{Path: params.Path, PathHash: params.PathHash, Unchanged: true}, nil
 		}
 		return nil, code.ErrorFolderGetFailed.WithDetails(err.Error())
+	}
+
+	if f.Action == domain.FolderActionDelete {
+		// 幂等：已是删除状态 → 不重复写库，直接返回
+		res := s.domainToDTO(f)
+		res.Unchanged = true
+		return res, nil
 	}
 
 	// Update to deleted status
@@ -582,6 +590,7 @@ func (s *folderService) ListFiles(ctx context.Context, uid int64, params *dto.Fo
 // A proper fix would be to either:
 //   - Use singleflight keyed by (vaultID, path) to coalesce concurrent creates
 //   - Add a UNIQUE constraint on (vault_id, path_hash) and handle conflict
+//
 // ensurePathFIDSingle performs the underlying lookup or creation of a folder.
 // ensurePathFIDSingle 执行底层的文件夹查询或创建。
 func (s *folderService) ensurePathFIDSingle(ctx context.Context, uid int64, vaultID int64, pathHash string, currentPath string, currentFID int64, level int) (any, error) {
