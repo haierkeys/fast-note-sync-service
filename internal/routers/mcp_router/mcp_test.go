@@ -11,6 +11,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/mark3labs/mcp-go/server"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestHandleSSE_HEAD(t *testing.T) {
@@ -80,4 +81,31 @@ func TestMCPLocalhostProtectionOptions(t *testing.T) {
 			assert.NotEqual(t, http.StatusForbidden, streamableRecorder.Code)
 		})
 	}
+}
+
+func TestHandleStreamableHTTP_SubscriptionStreamDisablesProxyBuffering(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+
+	mcpServer := server.NewMCPServer("stream-buffering-test", "1.0.0", server.WithToolCapabilities(true))
+	h := &MCPHandler{streamableServer: server.NewStreamableHTTPServer(mcpServer)}
+	r := gin.New()
+	r.Any("/api/mcp", h.HandleStreamableHTTP)
+	ts := httptest.NewServer(r)
+	defer ts.Close()
+
+	body := `{"jsonrpc":"2.0","id":"listen:0","method":"subscriptions/listen","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientInfo":{"name":"test","version":"1.0.0"},"io.modelcontextprotocol/clientCapabilities":{}},"notifications":{"toolsListChanged":true}}}`
+	req, err := http.NewRequest(http.MethodPost, ts.URL+"/api/mcp", strings.NewReader(body))
+	require.NoError(t, err)
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "application/json, text/event-stream")
+	req.Header.Set("Mcp-Protocol-Version", "2026-07-28")
+	req.Header.Set("Mcp-Method", "subscriptions/listen")
+
+	resp, err := ts.Client().Do(req)
+	require.NoError(t, err)
+	defer func() { _ = resp.Body.Close() }()
+
+	require.Equal(t, http.StatusOK, resp.StatusCode)
+	require.Equal(t, "text/event-stream", resp.Header.Get("Content-Type"))
+	assert.Equal(t, "no", resp.Header.Get("X-Accel-Buffering"))
 }
