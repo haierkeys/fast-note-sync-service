@@ -404,6 +404,14 @@ git:
   # Git 提交记录中的作者邮箱
   # Author email used in git commits
   email: "fns@email.com"
+  # 允许 http/https 仓库 URL 访问的内网地址，支持主机名、IP 或 CIDR。
+  # 默认为空，即禁止访问所有内网地址。所有用户都能让服务端访问此处列出的地址，请只填写需要的 Git 服务器。
+  # 示例: ["gitea", "192.168.1.10", "10.0.5.0/24"]
+  # Private addresses that http/https repository URLs may use: hostname, IP or CIDR.
+  # Empty by default, which blocks all private addresses. Every user can make the server connect to
+  # the addresses listed here, so only add the Git servers you need.
+  # Example: ["gitea", "192.168.1.10", "10.0.5.0/24"]
+  allowed-private-hosts: []
 
 webgui:
   # Web 界面字体设置。留空使用默认，"local" 使用本地字体，或填入字体链接。
