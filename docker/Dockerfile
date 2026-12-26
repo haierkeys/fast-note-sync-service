@@ -35,6 +35,7 @@ LABEL org.opencontainers.image.vendor="HaierKeys"
 ENV TZ=Asia/Shanghai
 ENV P_NAME=fast-note-sync
 ENV P_BIN=fast-note-sync-service
+ENV FNS_SYNC_JOURNAL_DIR=/fast-note-sync/storage/sync_journal
 RUN sed -i 's/dl-cdn.alpinelinux.org/mirrors.aliyun.com/g' /etc/apk/repositories && \
     apk --no-cache add --no-progress libstdc++ curl ca-certificates bash gcompat tzdata && \
     cp /usr/share/zoneinfo/${TZ} /etc/localtime && \

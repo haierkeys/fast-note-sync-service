@@ -3,6 +3,7 @@ package routers
 import (
 	"embed"
 	"net/http"
+	"path/filepath"
 	"time"
 
 	"github.com/haierkeys/fast-note-sync-service/internal/app"
@@ -83,6 +84,13 @@ func NewRouter(frontendFiles embed.FS, appContainer *app.App, uni *ut.UniversalT
 		// (already resolved: nil-vs-explicit-0 distinguished by defaults.Set on the *int field)
 		// WriteTimeout 应用层出站消息写超时，来自配置（已解析：*int 字段上 defaults.Set 已区分 nil 与显式 0）
 		WriteTimeout: time.Duration(*cfg.App.WebSocketWriteTimeout) * time.Second,
+		JournalDir: func() string {
+			dbPath := cfg.Database.Path
+			if dbPath == "" {
+				dbPath = filepath.Join("storage", "database", "db.sqlite3")
+			}
+			return filepath.Join(filepath.Dir(dbPath), "sync_journal")
+		}(),
 	}, appContainer)
 	appContainer.SetWSS(wss)
 
