@@ -9,6 +9,7 @@ import (
 	ut "github.com/go-playground/universal-translator"
 	"github.com/haierkeys/fast-note-sync-service/internal/app"
 	appconfig "github.com/haierkeys/fast-note-sync-service/internal/config"
+	"github.com/haierkeys/fast-note-sync-service/internal/domain"
 	"github.com/haierkeys/fast-note-sync-service/internal/middleware"
 	"github.com/haierkeys/fast-note-sync-service/internal/routers/api_router"
 	pkgapp "github.com/haierkeys/fast-note-sync-service/pkg/app"
@@ -119,6 +120,13 @@ func registerAPIRoutes(r *gin.Engine, appContainer *app.App, wss *pkgapp.Websock
 			auth.GET("/user/info", userHandler.UserInfo)
 			auth.POST("/oauth/stytch/authorize/start", stytchOAuthHandler.AuthorizeStart)
 			auth.POST("/oauth/stytch/authorize/submit", stytchOAuthHandler.AuthorizeSubmit)
+
+			// Preserve per-resource read scopes enforced by UserAuthTokenWithConfig.
+			// 使用对应资源的读取权限，不开放完整审计日志。
+			auth.GET("/note/origins", syncLogHandler.Origins(domain.SyncLogTypeNote))
+			auth.GET("/file/origins", syncLogHandler.Origins(domain.SyncLogTypeFile))
+			auth.GET("/folder/origins", syncLogHandler.Origins(domain.SyncLogTypeFolder))
+			auth.GET("/setting/origins", syncLogHandler.Origins(domain.SyncLogTypeSetting))
 
 			auth.GET("/note", noteHandler.Get)
 			auth.POST("/note", noteHandler.CreateOrUpdate)

@@ -173,6 +173,26 @@ func (r *syncLogRepository) List(ctx context.Context, uid int64, logType, action
 	return results, total, nil
 }
 
+// Group by path as well as hash: distinct paths can share the same hash.
+// A nameless latest record must not fall back to an older device.
+// 按完整路径区分相同哈希值。最新记录缺少设备名时，不回填更早的设备。
+func (r *syncLogRepository) LatestOrigins(ctx context.Context, uid, vaultID int64, kind domain.SyncLogType, hashes []string) ([]domain.SyncOrigin, error) {
+	rows := make([]domain.SyncOrigin, 0)
+	if len(hashes) == 0 || uid <= 0 || vaultID <= 0 {
+		return rows, nil
+	}
+	db := r.db(uid).WithContext(ctx)
+	latest := db.Model(&model.SyncLog{}).
+		Select("MAX(id)").
+		Where("uid = ? AND vault_id = ? AND type = ? AND status = 1 AND path_hash IN ?", uid, vaultID, kind, hashes).
+		Group("path_hash, path")
+	err := db.Model(&model.SyncLog{}).
+		Select("path, client_name, action").
+		Where("id IN (?) AND client_name <> ''", latest).
+		Order("id DESC").Limit(domain.MaxSyncOriginHashes).Scan(&rows).Error
+	return rows, err
+}
+
 // CleanupByTime removes sync logs older than the given timestamp for a specific user
 // CleanupByTime 清理指定用户在指定时间戳之前的同步日志
 func (r *syncLogRepository) CleanupByTime(ctx context.Context, timestamp int64, uid int64) error {
