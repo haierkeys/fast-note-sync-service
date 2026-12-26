@@ -140,6 +140,28 @@ func (h *NoteHandler) List(c *gin.Context) {
 	// Get UID
 	// 获取用户 ID
 	uid := pkgapp.GetUID(c)
+	if c.Query("mirror") == "1" && uid != 0 {
+		bucketMask, filterBuckets, bucketErr := parseMirrorBuckets(c.Query("buckets"))
+		if bucketErr != nil {
+			response.ToResponse(code.ErrorInvalidParams.WithDetails("invalid buckets parameter"))
+			return
+		}
+		rows, err := h.App.GetNoteService(h.getClientInfo(c)).ListByLastTime(c.Request.Context(), uid, &dto.NoteSyncRequest{Vault: params.Vault})
+		if err != nil {
+			apperrors.ErrorResponse(c, err)
+			return
+		}
+		items := make([]gin.H, 0, len(rows))
+		for _, row := range rows {
+			if row.Action != "delete" && (!filterBuckets || (bucketMask&(1<<uint(mirrorPathBucket(row.Path)))) != 0) {
+				items = append(items, gin.H{"path": row.Path, "revision": row.UpdatedTimestamp, "contentHash": row.ContentHash, "size": row.Size})
+			}
+		}
+		c.Header("Cache-Control", "no-store")
+		response.ToResponse(code.Success.WithData(gin.H{"mirror": 1, "vault": params.Vault, "kind": "note", "items": items}))
+		return
+	}
+
 	if uid == 0 {
 		h.App.Logger().Error("NoteHandler.List err uid=0")
 		response.ToResponse(code.ErrorInvalidUserAuthToken)
