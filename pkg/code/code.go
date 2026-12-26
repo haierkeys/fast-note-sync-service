@@ -25,7 +25,8 @@ type Code struct {
 	path          string
 	havePath      bool // Whether it contains Path // 是否含有Path
 	pageIndex     int
-	havePageIndex bool // Whether it contains PageIndex // 是否含有PageIndex
+	havePageIndex bool   // Whether it contains PageIndex // 是否含有PageIndex
+	clientOpId    string // Optional client operation ID echoed in error ACKs // 可选客户端操作 ID，在错误 ACK 中原样回显
 }
 
 func (e *Code) Path() string {
@@ -34,6 +35,36 @@ func (e *Code) Path() string {
 
 func (e *Code) HavePath() bool {
 	return e.havePath
+}
+
+// ClientOpID returns the optional client operation identifier echoed on error ACKs.
+// ClientOpID 返回错误 ACK 回显的可选客户端操作 ID。
+func (e *Code) ClientOpID() string {
+	return e.clientOpId
+}
+
+// WithClientOpID returns a new Code instance carrying the optional clientOpId for error ACK echo.
+// WithClientOpID 返回携带可选 clientOpId 的 Code 实例，用于错误 ACK 回显。
+func (e *Code) WithClientOpID(clientOpId string) *Code {
+	return &Code{
+		code:          e.code,
+		status:        e.status,
+		Lang:          e.Lang,
+		msg:           e.msg,
+		data:          e.data,
+		haveData:      e.haveData,
+		vault:         e.vault,
+		haveVault:     e.haveVault,
+		details:       e.details,
+		haveDetails:   e.haveDetails,
+		context:       e.context,
+		haveContext:   e.haveContext,
+		path:          e.path,
+		havePath:      e.havePath,
+		pageIndex:     e.pageIndex,
+		havePageIndex: e.havePageIndex,
+		clientOpId:    clientOpId,
+	}
 }
 
 // WithPath returns a new Code instance containing specified path
@@ -58,6 +89,7 @@ func (e *Code) WithPath(path string) *Code {
 		havePath:      true,
 		pageIndex:     e.pageIndex,
 		havePageIndex: e.havePageIndex,
+		clientOpId:    e.clientOpId,
 	}
 }
 
@@ -209,6 +241,7 @@ func (e *Code) WithData(data interface{}) *Code {
 		havePath:      e.havePath,
 		pageIndex:     e.pageIndex,
 		havePageIndex: e.havePageIndex,
+		clientOpId:    e.clientOpId,
 	}
 }
 
@@ -234,6 +267,7 @@ func (e *Code) WithVault(vault string) *Code {
 		havePath:      e.havePath,
 		pageIndex:     e.pageIndex,
 		havePageIndex: e.havePageIndex,
+		clientOpId:    e.clientOpId,
 	}
 }
 
@@ -264,6 +298,7 @@ func (e *Code) WithDetails(details ...string) *Code {
 		havePath:      e.havePath,
 		pageIndex:     e.pageIndex,
 		havePageIndex: e.havePageIndex,
+		clientOpId:    e.clientOpId,
 	}
 }
 
@@ -289,6 +324,7 @@ func (e *Code) WithContext(context string) *Code {
 		havePath:      e.havePath,
 		pageIndex:     e.pageIndex,
 		havePageIndex: e.havePageIndex,
+		clientOpId:    e.clientOpId,
 	}
 }
 
@@ -317,6 +353,7 @@ func (e *Code) WithPageIndex(pageIndex int) *Code {
 		havePath:      e.havePath,
 		pageIndex:     pageIndex,
 		havePageIndex: true,
+		clientOpId:    e.clientOpId,
 	}
 }
 

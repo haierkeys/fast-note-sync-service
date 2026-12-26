@@ -16,6 +16,8 @@ type SyncLogType string
 // SyncLogAction 表示同步操作类型
 type SyncLogAction string
 
+const SyncLogActionSyncStart SyncLogAction = "sync_start"
+
 const (
 	// SyncLogTypeNote represents a note resource
 	// SyncLogTypeNote 表示笔记资源

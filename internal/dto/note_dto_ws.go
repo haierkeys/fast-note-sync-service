@@ -69,6 +69,9 @@ type NoteModifyAckMessage struct {
 	LastTime int64  `json:"lastTime"` // Server write timestamp // 服务端写入时间戳
 	Path     string `json:"path"`     // Note path // 笔记路径
 	PathHash string `json:"pathHash"` // Path hash // 路径哈希值
+	// ClientOpID opaque client operation identifier echoed back in matching ACK; optional
+	// ClientOpID 客户端操作 ID，在对应 ACK 中原样回显；可选字段
+	ClientOpID string `json:"clientOpId,omitempty"`
 }
 
 // NoteRenameAckMessage note rename operation ACK, sent back to sender after server processes NoteRename
@@ -77,6 +80,9 @@ type NoteRenameAckMessage struct {
 	LastTime int64  `json:"lastTime"` // Server write timestamp // 服务端写入时间戳
 	Path     string `json:"path"`     // New note path after rename // 重命名后的笔记新路径
 	PathHash string `json:"pathHash"` // Path hash // 路径哈希值
+	// ClientOpID opaque client operation identifier echoed back in matching ACK; optional
+	// ClientOpID 客户端操作 ID，在对应 ACK 中原样回显；可选字段
+	ClientOpID string `json:"clientOpId,omitempty"`
 }
 
 // NoteDeleteAckMessage note delete operation ACK, sent back to sender after server processes NoteDelete
@@ -85,4 +91,7 @@ type NoteDeleteAckMessage struct {
 	LastTime int64  `json:"lastTime"` // Server write timestamp // 服务端写入时间戳
 	Path     string `json:"path"`     // Note path // 笔记路径
 	PathHash string `json:"pathHash"` // Path hash // 路径哈希值
+	// ClientOpID opaque client operation identifier echoed back in matching ACK; optional
+	// ClientOpID 客户端操作 ID，在对应 ACK 中原样回显；可选字段
+	ClientOpID string `json:"clientOpId,omitempty"`
 }

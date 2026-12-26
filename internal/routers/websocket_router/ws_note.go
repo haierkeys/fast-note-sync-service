@@ -1,12 +1,16 @@
 package websocket_router
 
 import (
-	"context"
 	"errors"
+
+	"context"
+	"fmt"
 	"time"
 
 	"github.com/haierkeys/fast-note-sync-service/internal/app"
+	"github.com/haierkeys/fast-note-sync-service/internal/domain"
 	"github.com/haierkeys/fast-note-sync-service/internal/dto"
+	"github.com/haierkeys/fast-note-sync-service/internal/synccursor"
 	pkgapp "github.com/haierkeys/fast-note-sync-service/pkg/app"
 	"github.com/haierkeys/fast-note-sync-service/pkg/code"
 	"github.com/haierkeys/fast-note-sync-service/pkg/convert"
@@ -18,6 +22,16 @@ import (
 
 	"go.uber.org/zap"
 )
+
+// shouldTrackDiffMerge reports whether the given offlineSyncStrategy should record
+// conflict-merge tracking entries in DiffMergePaths. Unrecognized non-empty strategies
+// safely degrade to newTimeMerge (return true) rather than bypassing conflict protection (#440).
+func shouldTrackDiffMerge(strategy string) bool {
+	if strategy == "" {
+		return false
+	}
+	return true
+}
 
 // NoteWSHandler WebSocket note handler
 // NoteWSHandler WebSocket 笔记处理器
@@ -63,20 +77,21 @@ func (h *NoteWSHandler) NoteModify(c *pkgapp.WebsocketClient, msg *pkgapp.WebSoc
 		h.respondErrorWithData(c, code.ErrorInvalidParams.WithDetails(errs.ErrorsToString()), errs, errs.MapsToString(), "websocket_router.note.NoteModify.BindAndValid", msg)
 		return
 	}
+	params.Path, params.PathHash = normalizePathAndHash(params.Path, params.PathHash)
 	if params.PathHash == "" {
-		c.ToResponse(code.ErrorInvalidParams.WithDetails("pathHash is required"))
+		c.ToResponse(code.ErrorInvalidParams.WithDetails("pathHash is required").WithVault(params.Vault).WithContext(params.Context).WithClientOpID(params.ClientOpID), msg.Type)
 		return
 	}
 	if params.ContentHash == "" {
-		c.ToResponse(code.ErrorInvalidParams.WithDetails("contentHash is required"))
+		c.ToResponse(code.ErrorInvalidParams.WithDetails("contentHash is required").WithVault(params.Vault).WithContext(params.Context).WithClientOpID(params.ClientOpID), msg.Type)
 		return
 	}
 	if params.Mtime == 0 {
-		c.ToResponse(code.ErrorInvalidParams.WithDetails("mtime is required"))
+		c.ToResponse(code.ErrorInvalidParams.WithDetails("mtime is required").WithVault(params.Vault).WithContext(params.Context).WithClientOpID(params.ClientOpID), msg.Type)
 		return
 	}
 	if params.Ctime == 0 {
-		c.ToResponse(code.ErrorInvalidParams.WithDetails("ctime is required"))
+		c.ToResponse(code.ErrorInvalidParams.WithDetails("ctime is required").WithVault(params.Vault).WithContext(params.Context).WithClientOpID(params.ClientOpID), msg.Type)
 		return
 	}
 
@@ -94,10 +109,27 @@ func (h *NoteWSHandler) NoteModify(c *pkgapp.WebsocketClient, msg *pkgapp.WebSoc
 	updateMode, checkedNote, nodeCheck, err := noteSvc.UpdateCheckWithNote(ctx, c.User.UID, checkParams)
 
 	if err != nil {
-		h.respondError(c, code.ErrorNoteModifyOrCreateFailed, err, "websocket_router.note.NoteModify.UpdateCheck")
+		h.respondError(c, code.ErrorNoteModifyOrCreateFailed, err, "websocket_router.note.NoteModify.UpdateCheck", msg)
 		return
 	}
 
+	// Resolution applies only to the exact remote version shown in the dialog.
+	// A later edit or deletion must survive a stale confirmation.
+	if params.IsConflictResolved && (nodeCheck == nil || nodeCheck.Action == "delete" ||
+		(nodeCheck.ContentHash != params.BaseHash && nodeCheck.ContentHash != params.ContentHash)) {
+		if nodeCheck == nil || nodeCheck.Action == "delete" {
+			c.ToResponse(code.ErrorNoteConflict.WithPath(params.Path).WithVault(params.Vault).WithContext(params.Context).WithClientOpID(params.ClientOpID), NoteReceiveModify)
+		} else {
+			c.ToResponse(code.ErrorSyncConflict.WithData(map[string]any{
+				"path": params.Path, "pathHash": params.PathHash, "serverContent": nodeCheck.Content,
+				"serverHash": nodeCheck.ContentHash,
+			}).WithVault(params.Vault).WithContext(params.Context).WithClientOpID(params.ClientOpID), NoteSyncNeedPush)
+		}
+		return
+	}
+	if mirrorPush(params.Context) && updateMode == "Delete" {
+		updateMode = "Create"
+	}
 	switch updateMode {
 	case "UpdateContent", "Create":
 
@@ -105,7 +137,7 @@ func (h *NoteWSHandler) NoteModify(c *pkgapp.WebsocketClient, msg *pkgapp.WebSoc
 
 		// Perform conflict detection when a note with the same name exists on the server
 		// 当服务器存在同名笔记时，进行冲突检测
-		if nodeCheck != nil {
+		if nodeCheck != nil && !mirrorPush(params.Context) {
 			serverHash := nodeCheck.ContentHash
 			baseHash := params.BaseHash
 			contentHash := params.ContentHash
@@ -122,18 +154,19 @@ func (h *NoteWSHandler) NoteModify(c *pkgapp.WebsocketClient, msg *pkgapp.WebSoc
 				// 内容已存在，仍需发 NoteModifyAck 以便客户端消费 pendingNoteModifies，避免无限重传
 				// Content already exists; still send NoteModifyAck so client can consume pendingNoteModifies and avoid infinite re-upload
 				c.ToResponse(code.Success.WithData(dto.NoteModifyAckMessage{
-					LastTime: nodeCheck.UpdatedTimestamp,
-					Path:     params.Path,
-					PathHash: params.PathHash,
+					LastTime:   nodeCheck.UpdatedTimestamp,
+					Path:       params.Path,
+					PathHash:   params.PathHash,
+					ClientOpID: params.ClientOpID,
 				}).WithVault(params.Vault).WithContext(params.Context), string(NoteModifyAck))
 				return
 			}
 
 			// =========================================================================
-			// Hard Conflict Protection: 
-			// If strategy is manualMerge, the request has no resolution mark, and serverHash 
+			// Hard Conflict Protection:
+			// If strategy is manualMerge, the request has no resolution mark, and serverHash
 			// differs from baseHash, block the override immediately and return 530.
-			// 
+			//
 			// 硬冲突保护：
 			// 如果合并策略为手动合并，请求中未携带解决标记，且云端哈希与客户端基准哈希不匹配，
 			// 直接拦截该覆写并返回 530 错误及冲突明细。
@@ -156,7 +189,7 @@ func (h *NoteWSHandler) NoteModify(c *pkgapp.WebsocketClient, msg *pkgapp.WebSoc
 					"serverContent": nodeCheck.Content,
 					"baseContent":   baseContent,
 					"serverHash":    serverHash,
-				}).WithVault(params.Vault).WithContext(params.Context), string(NoteSyncNeedPush))
+				}).WithVault(params.Vault).WithContext(params.Context).WithClientOpID(params.ClientOpID), string(NoteSyncNeedPush))
 
 				h.App.Logger().Info("manual merge conflict intercepted on direct NoteModify, blocked and sent 530",
 					zap.String(logger.FieldTraceID, c.TraceID),
@@ -164,15 +197,14 @@ func (h *NoteWSHandler) NoteModify(c *pkgapp.WebsocketClient, msg *pkgapp.WebSoc
 				return
 			}
 
-			c.DiffMergePathsMu.RLock()
+			c.DiffMergePathsMu.Lock()
 			_, mergeIsNeed := c.DiffMergePaths[params.Path]
-			c.DiffMergePathsMu.RUnlock()
+			if mergeIsNeed {
+				delete(c.DiffMergePaths, params.Path)
+			}
+			c.DiffMergePathsMu.Unlock()
 
 			if mergeIsNeed {
-				c.DiffMergePathsMu.Lock()
-				delete(c.DiffMergePaths, params.Path)
-				c.DiffMergePathsMu.Unlock()
-
 				// If client resolves conflict manually, write directly and broadcast to others
 				// 如果客户端手动解决了冲突，直接写入并广播给其他端
 				if params.IsConflictResolved {
@@ -185,10 +217,6 @@ func (h *NoteWSHandler) NoteModify(c *pkgapp.WebsocketClient, msg *pkgapp.WebSoc
 						zap.String(logger.FieldTraceID, c.TraceID),
 						zap.Int64(logger.FieldUID, c.User.UID),
 						zap.String(logger.FieldPath, params.Path))
-
-					c.DiffMergePathsMu.Lock()
-					delete(c.DiffMergePaths, params.Path)
-					c.DiffMergePathsMu.Unlock()
 
 					// Skip merge and use client to override server directly when server version is found to be an ancestor of client version
 					// 当发现服务器版本是客户端版本的前身时，跳过合并，直接使用客户端覆盖服务端
@@ -243,7 +271,7 @@ func (h *NoteWSHandler) NoteModify(c *pkgapp.WebsocketClient, msg *pkgapp.WebSoc
 					if !params.BaseHashMissing {
 						noteHistory, err := h.App.NoteHistoryService.GetByNoteIDAndHash(ctx, c.User.UID, nodeCheck.ID, baseHash)
 						if err != nil {
-							h.respondError(c, code.ErrorNoteModifyOrCreateFailed, err, "websocket_router.note.NoteModify.GetByNoteIDAndHash")
+							h.respondError(c, code.ErrorNoteModifyOrCreateFailed, err, "websocket_router.note.NoteModify.GetByNoteIDAndHash", msg)
 							return
 						}
 
@@ -300,7 +328,7 @@ func (h *NoteWSHandler) NoteModify(c *pkgapp.WebsocketClient, msg *pkgapp.WebSoc
 							"serverContent": serverContent,
 							"baseContent":   baseContent,
 							"serverHash":    serverHash,
-						}).WithVault(params.Vault).WithContext(params.Context), string(NoteSyncNeedPush))
+						}).WithVault(params.Vault).WithContext(params.Context).WithClientOpID(params.ClientOpID), string(NoteSyncNeedPush))
 
 						h.App.Logger().Info("manual merge strategy: merge blocked, sent conflict contents to client",
 							zap.String(logger.FieldTraceID, c.TraceID),
@@ -331,7 +359,7 @@ func (h *NoteWSHandler) NoteModify(c *pkgapp.WebsocketClient, msg *pkgapp.WebSoc
 						// 使用带冲突检测的文本检测
 						mergeResult, err = diff.MergeTexts(baseContent, clientContent, serverContent, pc1First)
 						if err != nil {
-							h.respondError(c, code.ErrorNoteModifyOrCreateFailed, err, "websocket_router.note.NoteModify.MergeTexts")
+							h.respondError(c, code.ErrorNoteModifyOrCreateFailed, err, "websocket_router.note.NoteModify.MergeTexts", msg)
 							return
 						}
 
@@ -355,7 +383,7 @@ func (h *NoteWSHandler) NoteModify(c *pkgapp.WebsocketClient, msg *pkgapp.WebSoc
 						// 强制合并 保留PC1 PC2全部文本
 						mergeResult.Content, err = diff.MergeTextsIgnoreConflictIgnoreDelete(baseContent, clientContent, serverContent, pc1First)
 						if err != nil {
-							h.respondError(c, code.ErrorNoteModifyOrCreateFailed, err, "websocket_router.note.NoteModify.MergeTextsIgnoreConflictIgnoreDelete")
+							h.respondError(c, code.ErrorNoteModifyOrCreateFailed, err, "websocket_router.note.NoteModify.MergeTextsIgnoreConflictIgnoreDelete", msg)
 							return
 						}
 
@@ -377,7 +405,7 @@ func (h *NoteWSHandler) NoteModify(c *pkgapp.WebsocketClient, msg *pkgapp.WebSoc
 								zap.Int64(logger.FieldUID, c.User.UID),
 								zap.String(logger.FieldPath, params.Path),
 								zap.Error(err))
-							h.respondError(c, code.ErrorNoteModifyOrCreateFailed, err, "websocket_router.note.NoteModify.CreateConflictFile")
+							h.respondError(c, code.ErrorNoteModifyOrCreateFailed, err, "websocket_router.note.NoteModify.CreateConflictFile", msg)
 							return
 						}
 
@@ -394,7 +422,7 @@ func (h *NoteWSHandler) NoteModify(c *pkgapp.WebsocketClient, msg *pkgapp.WebSoc
 						c.ToResponse(code.ErrorSyncConflict.WithData(dto.NoteSyncNeedPushMessage{
 							Path:     params.Path,
 							PathHash: params.PathHash,
-						}).WithVault(params.Vault).WithContext(params.Context), string(NoteSyncNeedPush))
+						}).WithVault(params.Vault).WithContext(params.Context).WithClientOpID(params.ClientOpID), string(NoteSyncNeedPush))
 					}
 
 					params.Content = mergeResult.Content
@@ -408,14 +436,13 @@ func (h *NoteWSHandler) NoteModify(c *pkgapp.WebsocketClient, msg *pkgapp.WebSoc
 
 		}
 
-		_, note, err := noteSvc.ModifyOrCreate(ctx, c.User.UID, params, true, checkedNote)
+		_, note, err := noteSvc.ModifyOrCreate(ctx, c.User.UID, params, !mirrorPush(params.Context), checkedNote)
 		if err != nil {
-			// 陈旧重报被墓碑闸门拒绝：仅静默确认以清理客户端 pending 状态
-			// （不广播、不推进同步水位），并补发删除指令让该客户端清理本地残留。
 			if errors.Is(err, code.ErrorStaleReviveRejected) {
 				c.ToResponse(code.Success.WithData(dto.NoteModifyAckMessage{
-					Path:     params.Path,
-					PathHash: params.PathHash,
+					ClientOpID: params.ClientOpID,
+					Path:       params.Path,
+					PathHash:   params.PathHash,
 				}).WithVault(params.Vault).WithContext(params.Context), string(NoteModifyAck))
 				if checkedNote != nil {
 					c.ToResponse(code.Success.WithData(dto.NoteSyncDeleteMessage{
@@ -429,30 +456,64 @@ func (h *NoteWSHandler) NoteModify(c *pkgapp.WebsocketClient, msg *pkgapp.WebSoc
 				}
 				return
 			}
-			h.respondError(c, code.ErrorNoteModifyOrCreateFailed, err, "websocket_router.note.NoteModify.ModifyOrCreate")
+			h.respondError(c, code.ErrorNoteModifyOrCreateFailed, err, "websocket_router.note.NoteModify.ModifyOrCreate", msg)
 			return
 		}
-
 		if note == nil {
-			// Content already stored (same mtime and hash): ack so the client clears its pending queue
-			var lastTime int64
-			if nodeCheck != nil {
-				lastTime = nodeCheck.UpdatedTimestamp
+			// Defensive nil-pointer guard (#504): fallback to checkedNote/nodeCheck/params to send NoteModifyAck
+			// so the client clears its pending slot, without broadcasting.
+			var ackLastTime int64
+			ackPath := params.Path
+			ackPathHash := params.PathHash
+			if checkedNote != nil {
+				ackLastTime = checkedNote.UpdatedTimestamp
+				if checkedNote.Path != "" {
+					ackPath = checkedNote.Path
+				}
+				if checkedNote.PathHash != "" {
+					ackPathHash = checkedNote.PathHash
+				}
+			} else if nodeCheck != nil {
+				ackLastTime = nodeCheck.UpdatedTimestamp
 			}
+			h.logWarn(c, "websocket_router.note.NoteModify: ModifyOrCreate returned nil note, sending ack without broadcast",
+				zap.String("vault", params.Vault),
+				zap.String("path", ackPath))
 			c.ToResponse(code.Success.WithData(dto.NoteModifyAckMessage{
-				LastTime: lastTime,
-				Path:     params.Path,
-				PathHash: params.PathHash,
+				LastTime:   ackLastTime,
+				Path:       ackPath,
+				PathHash:   ackPathHash,
+				ClientOpID: params.ClientOpID,
 			}).WithVault(params.Vault).WithContext(params.Context), string(NoteModifyAck))
+			return
+		}
+		if note.Action == "delete" {
+			// Tombstone rejected stale upload resurrection (PR #480):
+			// send NoteModifyAck to release sender slot + NoteSyncDelete to converge sender residue; do not broadcast modify.
+			c.ToResponse(code.Success.WithData(dto.NoteModifyAckMessage{
+				LastTime:   note.UpdatedTimestamp,
+				Path:       note.Path,
+				PathHash:   note.PathHash,
+				ClientOpID: params.ClientOpID,
+			}).WithVault(params.Vault).WithContext(params.Context), string(NoteModifyAck))
+			c.ToResponse(code.Success.WithData(dto.NoteSyncDeleteMessage{
+				Path:             note.Path,
+				PathHash:         note.PathHash,
+				Ctime:            note.Ctime,
+				Mtime:            note.Mtime,
+				Size:             note.Size,
+				UpdatedTimestamp: note.UpdatedTimestamp,
+			}).WithVault(params.Vault).WithContext(params.Context), NoteSyncDelete)
 			return
 		}
 
 		// 通知发送方上传已确认，携带 lastTime 和 path 供客户端更新 hashManager
 		// Notify sender of successful write with lastTime and path for client hashManager update
 		c.ToResponse(code.Success.WithData(dto.NoteModifyAckMessage{
-			LastTime: note.UpdatedTimestamp,
-			Path:     note.Path,
-			PathHash: note.PathHash,
+			LastTime:   note.UpdatedTimestamp,
+			Path:       note.Path,
+			PathHash:   note.PathHash,
+			ClientOpID: params.ClientOpID,
 		}).WithVault(params.Vault).WithContext(params.Context), string(NoteModifyAck))
 		c.BroadcastResponse(code.Success.WithData(
 			dto.NoteSyncModifyMessage{
@@ -470,6 +531,10 @@ func (h *NoteWSHandler) NoteModify(c *pkgapp.WebsocketClient, msg *pkgapp.WebSoc
 	case "UpdateMtime":
 		// Notify client of note modification time update
 		// 通知 客户端 Note 修改时间更新
+		if nodeCheck == nil {
+			c.ToResponse(code.SuccessNoUpdate.WithVault(params.Vault).WithContext(params.Context))
+			return
+		}
 		c.ToResponse(code.Success.WithData(
 			dto.NoteSyncMtimeMessage{
 				Path:             nodeCheck.Path,
@@ -484,9 +549,10 @@ func (h *NoteWSHandler) NoteModify(c *pkgapp.WebsocketClient, msg *pkgapp.WebSoc
 		// SuccessNoUpdate also needs NoteModifyAck to prevent client pendingNoteModifies leak causing infinite re-upload
 		if nodeCheck != nil {
 			c.ToResponse(code.Success.WithData(dto.NoteModifyAckMessage{
-				LastTime: nodeCheck.UpdatedTimestamp,
-				Path:     params.Path,
-				PathHash: params.PathHash,
+				LastTime:   nodeCheck.UpdatedTimestamp,
+				Path:       params.Path,
+				PathHash:   params.PathHash,
+				ClientOpID: params.ClientOpID,
 			}).WithVault(params.Vault).WithContext(params.Context), string(NoteModifyAck))
 		} else {
 			c.ToResponse(code.SuccessNoUpdate.WithVault(params.Vault).WithContext(params.Context))
@@ -524,6 +590,15 @@ func (h *NoteWSHandler) NoteModifyCheck(c *pkgapp.WebsocketClient, msg *pkgapp.W
 		h.respondErrorWithData(c, code.ErrorInvalidParams.WithDetails(errs.ErrorsToString()), errs, errs.MapsToString(), "websocket_router.note.NoteModifyCheck.BindAndValid", msg)
 		return
 	}
+	params.Path, params.PathHash = normalizePathAndHash(params.Path, params.PathHash)
+	msgCtx, _, _ := extractMsgMeta(c.UseProtobuf(), msg.Type, msg.Data)
+	withMeta := func(resp *code.Code) *code.Code {
+		resp = resp.WithVault(params.Vault)
+		if msgCtx != "" {
+			resp = resp.WithContext(msgCtx)
+		}
+		return resp
+	}
 
 	ctx := c.Context()
 
@@ -538,7 +613,7 @@ func (h *NoteWSHandler) NoteModifyCheck(c *pkgapp.WebsocketClient, msg *pkgapp.W
 	updateMode, nodeCheck, err := noteSvc.UpdateCheck(ctx, c.User.UID, params)
 
 	if err != nil {
-		h.respondError(c, code.ErrorNoteUpdateCheckFailed, err, "websocket_router.note.NoteModifyCheck.UpdateCheck")
+		h.respondError(c, code.ErrorNoteUpdateCheckFailed, err, "websocket_router.note.NoteModifyCheck.UpdateCheck", msg)
 		return
 	}
 
@@ -546,27 +621,32 @@ func (h *NoteWSHandler) NoteModifyCheck(c *pkgapp.WebsocketClient, msg *pkgapp.W
 	// 通知客户端上传笔记
 	switch updateMode {
 	case "UpdateContent", "Create":
-		c.ToResponse(code.Success.WithData(
+		// Use params.Path/PathHash instead of nodeCheck (which is nil on Create, #504)
+		c.ToResponse(withMeta(code.Success.WithData(
 			dto.NoteSyncNeedPushMessage{
-				Path:     nodeCheck.Path,
-				PathHash: nodeCheck.PathHash,
+				Path:     params.Path,
+				PathHash: params.PathHash,
 			},
-		), NoteSyncNeedPush)
+		)), NoteSyncNeedPush)
 		return
 	case "UpdateMtime":
 		// Force client to update mtime without transferring note content
 		// 强制客户端更新mtime 不传输笔记内容
-		c.ToResponse(code.Success.WithData(
+		if nodeCheck == nil {
+			c.ToResponse(withMeta(code.SuccessNoUpdate))
+			return
+		}
+		c.ToResponse(withMeta(code.Success.WithData(
 			dto.NoteSyncMtimeMessage{
 				Path:             nodeCheck.Path,
 				Ctime:            nodeCheck.Ctime,
 				Mtime:            nodeCheck.Mtime,
 				UpdatedTimestamp: nodeCheck.UpdatedTimestamp,
 			},
-		).WithVault(params.Vault), NoteSyncMtime)
+		)), NoteSyncMtime)
 		return
 	default:
-		c.ToResponse(code.SuccessNoUpdate.WithVault(params.Vault))
+		c.ToResponse(withMeta(code.SuccessNoUpdate))
 		return
 	}
 }
@@ -599,6 +679,7 @@ func (h *NoteWSHandler) NoteDelete(c *pkgapp.WebsocketClient, msg *pkgapp.WebSoc
 		h.respondErrorWithData(c, code.ErrorInvalidParams.WithDetails(errs.ErrorsToString()), errs, errs.MapsToString(), "websocket_router.note.NoteDelete.BindAndValid", msg)
 		return
 	}
+	params.Path, params.PathHash = normalizePathAndHash(params.Path, params.PathHash)
 
 	pkgapp.NoteModifyLog(c.TraceID, c.User.UID, "NoteDelete", params.Path, params.Vault)
 
@@ -613,14 +694,15 @@ func (h *NoteWSHandler) NoteDelete(c *pkgapp.WebsocketClient, msg *pkgapp.WebSoc
 	note, err := noteSvc.Delete(ctx, c.User.UID, params)
 
 	if err != nil {
-		h.respondError(c, code.ErrorNoteDeleteFailed, err, "websocket_router.note.handleNoteDelete.Delete")
+		h.respondError(c, code.ErrorNoteDeleteFailed, err, "websocket_router.note.handleNoteDelete.Delete", msg)
 		return
 	}
 
 	c.ToResponse(code.Success.WithData(dto.NoteDeleteAckMessage{
-		LastTime: note.UpdatedTimestamp,
-		Path:     note.Path,
-		PathHash: note.PathHash,
+		LastTime:   note.UpdatedTimestamp,
+		Path:       note.Path,
+		PathHash:   note.PathHash,
+		ClientOpID: params.ClientOpID,
 	}).WithVault(params.Vault).WithContext(params.Context), string(NoteDeleteAck))
 	c.BroadcastResponse(code.Success.WithData(
 		dto.NoteSyncDeleteMessage{
@@ -661,22 +743,25 @@ func (h *NoteWSHandler) NoteRename(c *pkgapp.WebsocketClient, msg *pkgapp.WebSoc
 		h.respondErrorWithData(c, code.ErrorInvalidParams.WithDetails(errs.ErrorsToString()), errs, errs.MapsToString(), "websocket_router.note.NoteRename.BindAndValid", msg)
 		return
 	}
+	params.Path, params.PathHash = normalizePathAndHash(params.Path, params.PathHash)
+	params.OldPath, params.OldPathHash = normalizePathAndHash(params.OldPath, params.OldPathHash)
 
 	pkgapp.NoteModifyLog(c.TraceID, c.User.UID, "NoteRename", params.Path, params.Vault)
 
 	uid := c.User.UID
 	oldNote, newNote, err := h.App.GetNoteService(c.ClientType(), c.ClientName(), c.ClientVersion()).Rename(c.Context(), uid, params)
 	if err != nil {
-		h.respondError(c, code.ErrorRenameNoteTargetExist, err, "websocket_router.note.NoteRename.Rename")
+		h.respondError(c, code.ErrorRenameNoteTargetExist, err, "websocket_router.note.NoteRename.Rename", msg)
 		return
 	}
 
 	// 通知发送方重命名已确认，携带 lastTime 供客户端 FIFO 队列更新 hashManager
 	// Notify sender of successful rename with lastTime for client FIFO queue hashManager update
 	c.ToResponse(code.Success.WithData(dto.NoteRenameAckMessage{
-		LastTime: newNote.UpdatedTimestamp,
-		Path:     newNote.Path,
-		PathHash: newNote.PathHash,
+		LastTime:   newNote.UpdatedTimestamp,
+		Path:       newNote.Path,
+		PathHash:   newNote.PathHash,
+		ClientOpID: params.ClientOpID,
 	}).WithVault(params.Vault).WithContext(params.Context), string(NoteRenameAck))
 	c.BroadcastResponse(code.Success.WithData(
 		dto.NoteSyncRenameMessage{
@@ -700,6 +785,7 @@ func (h *NoteWSHandler) NoteRePush(c *pkgapp.WebsocketClient, msg *pkgapp.WebSoc
 		h.respondErrorWithData(c, code.ErrorInvalidParams.WithDetails(errs.ErrorsToString()), errs, errs.MapsToString(), "websocket_router.note.NoteReceiveMissing.BindAndValid", msg)
 		return
 	}
+	params.Path, params.PathHash = normalizePathAndHash(params.Path, params.PathHash)
 
 	pkgapp.NoteModifyLog(c.TraceID, c.User.UID, "NoteRePush", params.Path, params.Vault)
 
@@ -747,14 +833,14 @@ func (h *NoteWSHandler) NoteSync(c *pkgapp.WebsocketClient, msg *pkgapp.WebSocke
 
 	// 分批协议快速路径：totalBatches <= 1 时直接执行，无需缓存归集
 	// Fast path: totalBatches <= 1 means single batch, skip cache accumulation
-	if params.TotalBatches > 1 {
-		entry, created := syncBatchGetOrCreate(params.Context, "note", params.TotalBatches)
+	entry, created, ok := beginSyncBatch(c, params.Context, "note",
+		syncBatchScope{vault: params.Vault, direction: params.Direction, lastTime: params.LastTime}, params.BatchIndex, params.TotalBatches)
+	if !ok {
+		return
+	}
+	if entry != nil {
+		uid := c.User.UID
 		if created {
-			// 观测用：若此 context+type 早已集齐并被清理，这里会是迟到重传重建的孤儿 entry
-			// （见同步流水线设计 §3.3 第 2 点），5min TTL 会自动回收，不做额外防护
-			// Observability: if this context+type had already been collected and cleaned up,
-			// this is a late-retransmit rebuild of an orphan entry (design §3.3 point 2);
-			// the 5-minute TTL reclaims it automatically, no extra protection needed
 			h.App.Logger().Debug("websocket_router.note.NoteSync: created new batch cache entry",
 				zap.String(logger.FieldTraceID, c.TraceID),
 				zap.String("context", params.Context),
@@ -762,59 +848,48 @@ func (h *NoteWSHandler) NoteSync(c *pkgapp.WebsocketClient, msg *pkgapp.WebSocke
 				zap.Int("totalBatches", params.TotalBatches))
 		}
 
-		entry.mu.Lock()
-		// 重复 BatchIndex（客户端因未收到 ack 而重传）时跳过 append/计数，只重发 ack
-		// Duplicate BatchIndex (client retransmitted after missing the ack): skip append/count, just resend the ack
-		if !entry.markBatchReceived(params.BatchIndex) {
-			for _, n := range params.Notes {
-				entry.Items = append(entry.Items, n)
-			}
-			entry.ReceivedCount++
-			for _, dn := range params.DelNotes {
-				entry.DelItems = append(entry.DelItems, dn)
-			}
-			for _, mn := range params.MissingNotes {
-				entry.MissingItems = append(entry.MissingItems, mn)
-			}
-			entry.UpdatedAt = time.Now()
+		items := make([]interface{}, len(params.Notes))
+		for i, n := range params.Notes {
+			items[i] = n
 		}
-		received := entry.ReceivedCount
-		total := entry.TotalBatches
-		entry.mu.Unlock()
+		delItems := make([]interface{}, len(params.DelNotes))
+		for i, dn := range params.DelNotes {
+			delItems[i] = dn
+		}
+		missingItems := make([]interface{}, len(params.MissingNotes))
+		for i, mn := range params.MissingNotes {
+			missingItems[i] = mn
+		}
+
+		ready, rawItems, rawDelItems, rawMissingItems := entry.collectBatch(
+			uid, params.Context, "note", params.BatchIndex, items, delItems, missingItems,
+		)
 
 		// 无条件先回 BatchAck（含集齐的最后一批）：旧客户端把多出的最后一批 ack 静默丢弃
 		// （无监听者的 emit，见设计 §2.1 事实4），新客户端窗口协议靠它滑动
-		// Unconditionally send BatchAck first (including the batch that completes collection):
-		// old clients silently drop the extra ack for the last batch (emit with no listener,
-		// design §2.1 fact 4); new clients rely on it to slide the window
 		c.ToResponse(code.Success.WithData(map[string]interface{}{
 			"context":    params.Context,
 			"batchIndex": params.BatchIndex,
 		}).WithVault(params.Vault).WithContext(params.Context), NoteSyncBatchAck)
 
-		if received < total {
-			// 未集齐：等待其余批次
-			// Not all batches received yet: wait for the rest
+		if !ready {
 			return
 		}
 
-		// 全部批次到达：从缓存中提取数据，清理缓存，执行差量比对
-		// All batches received: extract from cache, delete cache, run differential sync
-		syncBatchDelete(params.Context, "note")
-		allNotes := make([]dto.NoteSyncCheckRequest, 0, len(entry.Items))
-		for _, item := range entry.Items {
+		allNotes := make([]dto.NoteSyncCheckRequest, 0, len(rawItems))
+		for _, item := range rawItems {
 			allNotes = append(allNotes, item.(dto.NoteSyncCheckRequest))
 		}
 		params.Notes = allNotes
 
-		allDelNotes := make([]dto.NoteSyncDelNote, 0, len(entry.DelItems))
-		for _, item := range entry.DelItems {
+		allDelNotes := make([]dto.NoteSyncDelNote, 0, len(rawDelItems))
+		for _, item := range rawDelItems {
 			allDelNotes = append(allDelNotes, item.(dto.NoteSyncDelNote))
 		}
 		params.DelNotes = allDelNotes
 
-		allMissingNotes := make([]dto.NoteSyncDelNote, 0, len(entry.MissingItems))
-		for _, item := range entry.MissingItems {
+		allMissingNotes := make([]dto.NoteSyncDelNote, 0, len(rawMissingItems))
+		for _, item := range rawMissingItems {
 			allMissingNotes = append(allMissingNotes, item.(dto.NoteSyncDelNote))
 		}
 		params.MissingNotes = allMissingNotes
@@ -830,27 +905,57 @@ func (h *NoteWSHandler) NoteSync(c *pkgapp.WebsocketClient, msg *pkgapp.WebSocke
 func (h *NoteWSHandler) doNoteSync(c *pkgapp.WebsocketClient, params *dto.NoteSyncRequest) {
 	ctx := c.Context()
 
+	// Normalize all incoming paths (#451)
+	for i := range params.Notes {
+		params.Notes[i].Path, params.Notes[i].PathHash = normalizePathAndHash(params.Notes[i].Path, params.Notes[i].PathHash)
+	}
+	for i := range params.DelNotes {
+		params.DelNotes[i].Path, params.DelNotes[i].PathHash = normalizePathAndHash(params.DelNotes[i].Path, params.DelNotes[i].PathHash)
+	}
+	for i := range params.MissingNotes {
+		params.MissingNotes[i].Path, params.MissingNotes[i].PathHash = normalizePathAndHash(params.MissingNotes[i].Path, params.MissingNotes[i].PathHash)
+	}
+
 	noteSvc := h.App.GetNoteService(c.ClientType(), c.ClientName(), c.ClientVersion())
 
 	pkgapp.NoteModifyLog(c.TraceID, c.User.UID, "NoteSync", "", params.Vault)
 
-	// Check and create vault, internally uses SF to merge concurrent requests, avoiding duplicate creation issues
-	// 检查并创建仓库，内部使用SF合并并发请求, 避免重复创建问题
-	h.App.VaultService.GetOrCreate(ctx, c.User.UID, params.Vault)
-
-	// Record sync start time before querying to avoid missing writes that occur during query processing.
-	// 查询前记录同步开始时间，防止查询处理期间的写入被遗漏（经典增量同步快照时间戳方案）。
-	syncStartTime := timex.Now().UnixMilli()
-
-	list, err := noteSvc.ListByLastTime(ctx, c.User.UID, params)
-
+	pullOnly, pushOnly := params.Direction == syncPull, params.Direction == syncPush
+	resolveVault := h.App.VaultService.GetOrCreate
+	if pullOnly {
+		resolveVault = h.App.VaultService.GetByName
+	}
+	vault, err := resolveVault(ctx, c.User.UID, params.Vault)
 	if err != nil {
-		h.respondError(c, code.ErrorNoteListFailed, err, "websocket_router.note.NoteSync.ListByLastTime")
+		h.respondErrorWithMeta(c, code.ErrorNoteListFailed, err, "NoteSync.resolveVault", NoteReceiveSync, params.Vault, params.Context, "")
 		return
 	}
 
-	var cNotes map[string]dto.NoteSyncCheckRequest = make(map[string]dto.NoteSyncCheckRequest, 0)
-	var cNotesKeys map[string]struct{} = make(map[string]struct{}, 0)
+	// Record sync start time before querying to avoid missing writes that occur during query processing.
+	// 查询前记录同步开始时间，防止查询处理期间的写入被遗漏（经典增量同步快照时间戳方案）。
+	syncStartTime := synccursor.BeforeRead(c.User.UID)
+
+	// A partial listing could treat older tombstones as new local notes.
+	query := *params
+	if pushOnly {
+		query.LastTime = 0
+	}
+	list, err := noteSvc.ListByLastTime(ctx, c.User.UID, &query)
+
+	if err != nil {
+		h.respondErrorWithMeta(c, code.ErrorNoteListFailed, err, "websocket_router.note.NoteSync.ListByLastTime", NoteReceiveSync, params.Vault, params.Context, "")
+		return
+	}
+
+	// The plugin always sends NoteSync, including for an empty inventory.
+	// Record one accepted request per round, independent of batch count.
+	if (pullOnly || pushOnly) && vault != nil && h.App.SyncLogService != nil {
+		h.App.SyncLogService.Log(c.User.UID, vault.ID, domain.SyncLogType(params.Direction),
+			domain.SyncLogActionSyncStart, "", "", "", c.ClientType(), c.ClientName(), c.ClientVersion(), 0)
+	}
+
+	var cNotes map[string]dto.NoteSyncCheckRequest = make(map[string]dto.NoteSyncCheckRequest, len(params.Notes))
+	var cNotesKeys map[string]struct{} = make(map[string]struct{}, len(params.Notes))
 
 	if len(params.Notes) > 0 {
 		for _, note := range params.Notes {
@@ -871,115 +976,82 @@ func (h *NoteWSHandler) doNoteSync(c *pkgapp.WebsocketClient, params *dto.NoteSy
 
 	var cDelNotesKeys map[string]struct{} = make(map[string]struct{}, 0)
 
+	hasWritePermission := pkgapp.VerifyPermissions(c.GetScope(), "ws", c.ClientType(), "note_w")
+
 	// Handle notes deleted by client
 	// 处理客户端删除的笔记
-	if len(params.DelNotes) > 0 {
-		hasWritePermission := pkgapp.VerifyPermissions(c.Scope, "ws", c.ClientType(), "note_w")
-
-		// 批量预查一次性取回全部 pathHash 的存在性，避免逐条 noteSvc.Get 造成的
-		// N+1 查询（且每条 Get 还会带上完全用不到的正文文件读取）
-		// Batch pre-check existence for all pathHashes in one query, avoiding the N+1
-		// per-item noteSvc.Get calls (each of which also loads content that's never used here)
-		delPathHashes := make([]string, 0, len(params.DelNotes))
-		for _, delNote := range params.DelNotes {
-			delPathHashes = append(delPathHashes, delNote.PathHash)
+	if pullOnly || pushOnly {
+		for _, note := range params.DelNotes {
+			cDelNotesKeys[note.PathHash] = struct{}{}
+			delete(cNotesKeys, note.PathHash)
 		}
-		existsMap, batchErr := noteSvc.ExistsBatch(ctx, c.User.UID, params.Vault, delPathHashes)
-		if batchErr != nil {
-			h.App.Logger().Warn("websocket_router.note.NoteSync.noteSvc.ExistsBatch",
+	} else if len(params.DelNotes) > 0 {
+		if !hasWritePermission {
+			h.App.Logger().Warn("websocket_router.note.NoteSync: permission denied for deletion batch",
 				zap.String(logger.FieldTraceID, c.TraceID),
 				zap.Int64(logger.FieldUID, c.User.UID),
-				zap.Error(batchErr))
-			existsMap = map[string]bool{}
-		}
+				zap.Int("count", len(params.DelNotes)))
+		} else {
+			// 批量预查一次性取回全部 pathHash 的存在性，避免逐条 noteSvc.Get 造成的
+			// N+1 查询（且每条 Get 还会带上完全用不到的正文文件读取）
+			delPathHashes := make([]string, 0, len(params.DelNotes))
+			for _, delNote := range params.DelNotes {
+				delPathHashes = append(delPathHashes, delNote.PathHash)
+			}
+			existsMap, batchErr := noteSvc.ExistsBatch(ctx, c.User.UID, params.Vault, delPathHashes)
+			if batchErr != nil {
+				h.respondErrorWithMeta(c, code.ErrorNoteDeleteFailed, batchErr, "NoteSync.ExistsBatch", NoteReceiveSync, params.Vault, params.Context, "")
+				return
+			}
 
-		for _, delNote := range params.DelNotes {
-			// If note exists, execute delete
-			// 如果笔记存在，执行删除
-			if existsMap[delNote.PathHash] {
-				if !hasWritePermission {
-					h.App.Logger().Warn("websocket_router.note.NoteSync: permission denied for deletion",
+			for _, delNote := range params.DelNotes {
+				// If note exists, execute delete
+				if existsMap[delNote.PathHash] {
+					delParams := &dto.NoteDeleteRequest{
+						Vault:    params.Vault,
+						Path:     delNote.Path,
+						PathHash: delNote.PathHash,
+					}
+					note, err := noteSvc.Delete(ctx, c.User.UID, delParams)
+					if err != nil {
+						h.respondErrorWithMeta(c, code.ErrorNoteDeleteFailed, err, "NoteSync.Delete", NoteReceiveSync, params.Vault, params.Context, delNote.Path)
+						return
+					}
+
+					// Record PathHash deleted by client to avoid duplicate sending
+					cDelNotesKeys[delNote.PathHash] = struct{}{}
+
+					// Broadcast deletion to other clients asynchronously (copy message value)
+					delMsg := dto.NoteSyncDeleteMessage{
+						Path:             note.Path,
+						PathHash:         note.PathHash,
+						Ctime:            note.Ctime,
+						Mtime:            note.Mtime,
+						Size:             note.Size,
+						UpdatedTimestamp: note.UpdatedTimestamp,
+					}
+					vaultName := params.Vault
+					safego.Go(h.App.Logger(), func() {
+						c.BroadcastResponse(code.Success.WithData(delMsg).WithVault(vaultName), true, NoteSyncDelete)
+					})
+				} else {
+					// Record exclusion only; do NOT broadcast blind delete with UpdatedTimestamp: 0 (#514)
+					h.App.Logger().Debug("websocket_router.note.NoteSync: deleted note not found or already deleted on server, skipping blind delete broadcast",
 						zap.String(logger.FieldTraceID, c.TraceID),
-						zap.Int64(logger.FieldUID, c.User.UID),
-						zap.String(logger.FieldPath, delNote.Path))
-					continue
+						zap.String("pathHash", delNote.PathHash))
+					cDelNotesKeys[delNote.PathHash] = struct{}{}
 				}
-
-				delParams := &dto.NoteDeleteRequest{
-					Vault:    params.Vault,
-					Path:     delNote.Path,
-					PathHash: delNote.PathHash,
-				}
-				note, err := noteSvc.Delete(ctx, c.User.UID, delParams)
-				if err != nil {
-					h.App.Logger().Error("websocket_router.note.NoteSync.noteSvc.Delete",
-						zap.String(logger.FieldTraceID, c.TraceID),
-						zap.Int64(logger.FieldUID, c.User.UID),
-						zap.String(logger.FieldPath, delNote.Path),
-						zap.Error(err))
-					continue
-				}
-
-				// Record PathHash deleted by client to avoid duplicate sending
-				// 记录客户端已主动删除的 PathHash，避免重复下发
-				cDelNotesKeys[delNote.PathHash] = struct{}{}
-
-				// Broadcast deletion to other clients
-				// 将删除消息广播给其他客户端
-				// 异步 fire-and-forget：DB 删除已在上面同步完成，广播只用于通知其他设备，
-				// 不应让循环等待最慢设备的 wg.Wait()，否则 N 条删除会叠加 N 次广播等待
-				// Async fire-and-forget: the DB delete above already completed synchronously;
-				// broadcasting only notifies other devices and must not make the loop wait on
-				// the slowest device's wg.Wait(), or N deletes would stack N broadcast waits
-				safego.Go(h.App.Logger(), func() {
-					c.BroadcastResponse(code.Success.WithData(
-						dto.NoteSyncDeleteMessage{
-							Path:             note.Path,
-							PathHash:         note.PathHash,
-							Ctime:            note.Ctime,
-							Mtime:            note.Mtime,
-							Size:             note.Size,
-							UpdatedTimestamp: note.UpdatedTimestamp,
-						},
-					).WithVault(params.Vault), true, NoteSyncDelete)
-				})
-
-			} else {
-				// Note does not exist, but we still need to record exclusion and broadcast delete message to ensure data consistency
-				// 笔记不存在，但仍需记录排除并广播删除消息，以确保数据一致性
-
-				h.App.Logger().Debug("websocket_router.note.NoteSync.noteSvc.Get check failed (not found or already deleted), broadcasting delete anyway",
-					zap.String(logger.FieldTraceID, c.TraceID),
-					zap.String("pathHash", delNote.PathHash))
-
-				// Record PathHash
-				// 记录 PathHash
-				cDelNotesKeys[delNote.PathHash] = struct{}{}
-
-				// Broadcast deletion with available info (Path/PathHash)
-				// 使用现有信息(Path/PathHash)广播删除
-				// 同上，异步 fire-and-forget，避免逐条等待广播
-				// Same as above, async fire-and-forget, avoids waiting on the broadcast per item
-				safego.Go(h.App.Logger(), func() {
-					c.BroadcastResponse(code.Success.WithData(
-						dto.NoteSyncDeleteMessage{
-							Path:             delNote.Path,
-							PathHash:         delNote.PathHash,
-							Ctime:            0,
-							Mtime:            0,
-							Size:             0,
-							UpdatedTimestamp: 0,
-						},
-					).WithVault(params.Vault), true, NoteSyncDelete)
-				})
 			}
 		}
 	}
 
 	// Handle notes missing on client (only for incremental sync)
 	// 处理客户端缺失的笔记（仅限增量同步）
-	if params.LastTime > 0 && len(params.MissingNotes) > 0 {
+	if !pushOnly && params.LastTime > 0 && len(params.MissingNotes) > 0 {
 		for _, missingNote := range params.MissingNotes {
+			if _, excluded := cDelNotesKeys[missingNote.PathHash]; pullOnly && excluded {
+				continue
+			}
 			getParams := &dto.NoteGetRequest{
 				Vault:    params.Vault,
 				Path:     missingNote.Path,
@@ -987,13 +1059,11 @@ func (h *NoteWSHandler) doNoteSync(c *pkgapp.WebsocketClient, params *dto.NoteSy
 			}
 			note, err := noteSvc.Get(ctx, c.User.UID, getParams)
 			if err != nil {
-				h.App.Logger().Warn("websocket_router.note.NoteSync.noteSvc.Get",
-					zap.String(logger.FieldTraceID, c.TraceID),
-					zap.Int64(logger.FieldUID, c.User.UID),
-					zap.String("path", missingNote.Path),
-					zap.String("pathHash", missingNote.PathHash),
-					zap.Error(err))
-				continue
+				if errors.Is(err, code.ErrorNoteNotFound) {
+					continue
+				}
+				h.respondErrorWithMeta(c, code.ErrorNoteGetFailed, err, "NoteSync.GetMissing", NoteReceiveSync, params.Vault, params.Context, missingNote.Path)
+				return
 			}
 			if note != nil && note.Action != "delete" {
 				messageQueue = append(messageQueue, dto.WSQueuedMessage{
@@ -1016,21 +1086,43 @@ func (h *NoteWSHandler) doNoteSync(c *pkgapp.WebsocketClient, params *dto.NoteSy
 		}
 	}
 
+	strategy := c.OfflineSyncStrategy()
+	queueNoteModify := func(note *dto.NoteDTO) {
+		if pushOnly {
+			return
+		}
+		messageQueue = append(messageQueue, dto.WSQueuedMessage{
+			Context: params.Context,
+			Action:  NoteSyncModify,
+			NoteID:  note.ID,
+			Data: dto.NoteSyncModifyMessage{
+				Path:             note.Path,
+				PathHash:         note.PathHash,
+				ContentHash:      note.ContentHash,
+				Ctime:            note.Ctime,
+				Mtime:            note.Mtime,
+				UpdatedTimestamp: note.UpdatedTimestamp,
+			},
+		})
+		needModifyCount++
+	}
+
 	for _, note := range list {
 		// 如果该笔记是客户端刚才通过参数告知删除的，则跳过下发
 		if _, ok := cDelNotesKeys[note.PathHash]; ok {
 			continue
 		}
 
-		// lastTime is set after the loop via timex.Now(), do not update here
-		// lastTime 在循环后统一由 timex.Now() 赋值，此处不更新
+		// lastTime is set after the loop via syncStartTime, do not update here
 		if note.Action == "delete" {
-			// Server already deleted, notify client to delete (regardless of whether client has it)
-			// 服务端已经删除, 通知客户端删除（不再检查客户端是否存在）
-			if _, ok := cNotes[note.PathHash]; ok {
+			_, clientHas := cNotes[note.PathHash]
+			if clientHas && !(pushOnly && mirrorPush(params.Context)) {
 				delete(cNotesKeys, note.PathHash)
 			}
-			// 将消息添加到队列
+			// Full sync (LastTime == 0): only emit NoteSyncDelete for notes actually present on the client (#471)
+			if pullOnly || pushOnly || (params.LastTime == 0 && !clientHas) {
+				continue
+			}
 			messageQueue = append(messageQueue, dto.WSQueuedMessage{
 				Context: params.Context,
 				Action:  NoteSyncDelete,
@@ -1046,31 +1138,64 @@ func (h *NoteWSHandler) doNoteSync(c *pkgapp.WebsocketClient, params *dto.NoteSy
 			needDeleteCount++
 		} else {
 			// Check if client has it
-			//检查客户端是否有
 			if cNote, ok := cNotes[note.PathHash]; ok {
-
 				delete(cNotesKeys, note.PathHash)
 
 				if note.ContentHash == cNote.ContentHash && note.Mtime == cNote.Mtime {
-					// Content and modification time match, skip
-					//内容和修改时间一致, 跳过
 					continue
 				} else if note.ContentHash != cNote.ContentHash {
-					// Content inconsistent
-					// 内容不一致
-					if cNote.Mtime < note.Mtime {
-
-						switch c.OfflineSyncStrategy() {
-						// When ignore time and merge or manual merge, register those needing merge, notify client to upload note
-						//当忽略时间并合并或手动合并时,登记需要合并的, 通知客户端上传笔记
+					if pullOnly && mirrorPull(params.Context) {
+						queueNoteModify(note)
+						continue
+					}
+					if cNote.Mtime < note.Mtime && !(pushOnly && mirrorPush(params.Context)) {
+						switch strategy {
 						case "ignoreTimeMerge", "manualMerge":
+							if pullOnly && hasWritePermission {
+								continue
+							}
+							if !hasWritePermission {
+								h.App.Logger().Warn("websocket_router.note.NoteSync: permission denied for merge push, falling back to server version",
+									zap.String(logger.FieldTraceID, c.TraceID),
+									zap.Int64(logger.FieldUID, c.User.UID),
+									zap.String(logger.FieldPath, note.Path))
+								queueNoteModify(note)
+							} else {
+								c.DiffMergePathsMu.Lock()
+								c.DiffMergePaths[note.Path] = pkgapp.DiffMergeEntry{CreatedAt: time.Now()}
+								c.DiffMergePathsMu.Unlock()
 
-							c.DiffMergePathsMu.Lock()
-							c.DiffMergePaths[note.Path] = pkgapp.DiffMergeEntry{CreatedAt: time.Now()}
-							c.DiffMergePathsMu.Unlock()
-
-							// Add message to queue instead of sending immediately
-							// 将消息添加到队列而非立即发送
+								messageQueue = append(messageQueue, dto.WSQueuedMessage{
+									Context: params.Context,
+									Action:  NoteSyncNeedPush,
+									Data: dto.NoteSyncNeedPushMessage{
+										Path:     note.Path,
+										PathHash: note.PathHash,
+									},
+								})
+								needUploadCount++
+							}
+						case "newTimeMerge", "":
+							queueNoteModify(note)
+						default:
+							// Safe fallback for unrecognized offlineSyncStrategy (#440)
+							h.App.Logger().Warn("websocket_router.note.NoteSync: unrecognized offlineSyncStrategy, falling back to newTimeMerge",
+								zap.String(logger.FieldTraceID, c.TraceID),
+								zap.String("offlineSyncStrategy", strategy),
+								zap.String(logger.FieldPath, note.Path))
+							queueNoteModify(note)
+						}
+					} else {
+						// Client note is newer than server, notify client to upload note (only if client has note_w)
+						if pullOnly {
+							continue
+						}
+						if hasWritePermission {
+							if shouldTrackDiffMerge(strategy) && !mirrorPush(params.Context) {
+								c.DiffMergePathsMu.Lock()
+								c.DiffMergePaths[note.Path] = pkgapp.DiffMergeEntry{CreatedAt: time.Now()}
+								c.DiffMergePathsMu.Unlock()
+							}
 							messageQueue = append(messageQueue, dto.WSQueuedMessage{
 								Context: params.Context,
 								Action:  NoteSyncNeedPush,
@@ -1080,58 +1205,17 @@ func (h *NoteWSHandler) doNoteSync(c *pkgapp.WebsocketClient, params *dto.NoteSy
 								},
 							})
 							needUploadCount++
-						// When only new notes are merged, since local note is older, server notifies client to override local with cloud note
-						// Don't set, default override as well
-						// 当设置新笔记才进行合并, 因为本地笔记比较老, 服务器通知客户端使用云端笔记覆盖本地
-						// 不设置 默认也一样覆盖
-						case "newTimeMerge", "":
-							// 将消息添加到队列而非立即发送；正文留空，交由 sendSyncPage 在实际发送该页时按需回填
-							// （note 来自哈希比对阶段的元数据查询，未加载正文）
-							messageQueue = append(messageQueue, dto.WSQueuedMessage{
-								Context: params.Context,
-								Action:  NoteSyncModify,
-								NoteID:  note.ID,
-								Data: dto.NoteSyncModifyMessage{
-									Path:             note.Path,
-									PathHash:         note.PathHash,
-									ContentHash:      note.ContentHash,
-									Ctime:            note.Ctime,
-									Mtime:            note.Mtime,
-									UpdatedTimestamp: note.UpdatedTimestamp,
-								},
-							})
-							needModifyCount++
+						} else {
+							h.App.Logger().Warn("websocket_router.note.NoteSync: permission denied for note upload",
+								zap.String(logger.FieldTraceID, c.TraceID),
+								zap.Int64(logger.FieldUID, c.User.UID),
+								zap.String(logger.FieldPath, note.Path))
 						}
-						// Server modification time is newer than client, notify client to update note
-						// 服务端修改时间比客户端新, 通知客户端更新笔记
-
-					} else {
-						// Client note is newer than server, notify client to upload note
-						// 客户端笔记 比服务端笔记新, 通知客户端上传笔记
-
-						if c.OfflineSyncStrategy() == "ignoreTimeMerge" || c.OfflineSyncStrategy() == "newTimeMerge" || c.OfflineSyncStrategy() == "manualMerge" {
-							c.DiffMergePathsMu.Lock()
-							c.DiffMergePaths[note.Path] = pkgapp.DiffMergeEntry{CreatedAt: time.Now()}
-							c.DiffMergePathsMu.Unlock()
-						}
-
-						// Add message to queue instead of sending immediately
-						// 将消息添加到队列而非立即发送
-						messageQueue = append(messageQueue, dto.WSQueuedMessage{
-							Context: params.Context,
-							Action:  NoteSyncNeedPush,
-							Data: dto.NoteSyncNeedPushMessage{
-								Path:     note.Path,
-								PathHash: note.PathHash,
-							},
-						})
-						needUploadCount++
 					}
 				} else {
-					// Content matches, but modification time differs, notify client to update note mtime
-					// 内容一致, 但修改时间不一致, 通知客户端更新笔记修改时间
-					// Add message to queue instead of sending immediately
-					// 将消息添加到队列而非立即发送
+					if pushOnly {
+						continue
+					}
 					messageQueue = append(messageQueue, dto.WSQueuedMessage{
 						Context: params.Context,
 						Action:  NoteSyncMtime,
@@ -1145,43 +1229,31 @@ func (h *NoteWSHandler) doNoteSync(c *pkgapp.WebsocketClient, params *dto.NoteSy
 					needSyncMtimeCount++
 				}
 			} else {
-				// File client doesn't have, notify client to create file
-				// 客户端没有的文件, 通知客户端创建文件
-				// 将消息添加到队列而非立即发送；正文留空，交由 sendSyncPage 按需回填
-				messageQueue = append(messageQueue, dto.WSQueuedMessage{
-					Context: params.Context,
-					Action:  NoteSyncModify,
-					NoteID:  note.ID,
-					Data: dto.NoteSyncModifyMessage{
-						Path:             note.Path,
-						PathHash:         note.PathHash,
-						ContentHash:      note.ContentHash,
-						Ctime:            note.Ctime,
-						Mtime:            note.Mtime,
-						UpdatedTimestamp: note.UpdatedTimestamp,
-					},
-				})
-				needModifyCount++
+				queueNoteModify(note)
 			}
 		}
 	}
 
 	// Use syncStartTime (recorded before query) as lastTime to prevent writes that occurred
 	// during query processing from being permanently missed on the next incremental sync.
-	// 使用查询前记录的 syncStartTime 作为 lastTime，防止查询处理期间的写入在下次增量同步时被永久遗漏。
 	lastTime = syncStartTime
-	if len(cNotesKeys) > 0 {
+	if !pullOnly && len(cNotesKeys) > 0 {
 		for pathHash := range cNotesKeys {
 			note := cNotes[pathHash]
+			if !hasWritePermission {
+				h.App.Logger().Warn("websocket_router.note.NoteSync: permission denied for missing note upload",
+					zap.String(logger.FieldTraceID, c.TraceID),
+					zap.Int64(logger.FieldUID, c.User.UID),
+					zap.String(logger.FieldPath, note.Path))
+				continue
+			}
 
-			if c.OfflineSyncStrategy() == "ignoreTimeMerge" || c.OfflineSyncStrategy() == "newTimeMerge" || c.OfflineSyncStrategy() == "manualMerge" {
+			if shouldTrackDiffMerge(strategy) && !mirrorPush(params.Context) {
 				c.DiffMergePathsMu.Lock()
 				c.DiffMergePaths[note.Path] = pkgapp.DiffMergeEntry{CreatedAt: time.Now()}
 				c.DiffMergePathsMu.Unlock()
 			}
 
-			// Add message to queue instead of sending immediately
-			// 将消息添加到队列而非立即发送
 			messageQueue = append(messageQueue, dto.WSQueuedMessage{
 				Context: params.Context,
 				Action:  NoteSyncNeedPush,
@@ -1197,6 +1269,41 @@ func (h *NoteWSHandler) doNoteSync(c *pkgapp.WebsocketClient, params *dto.NoteSy
 
 	c.IsFirstSync = true
 
+	// Store paginated download entry BEFORE sending NoteSyncEnd to eliminate TOCTOU race (#498)
+	// 先存入分页下载缓存再发送 NoteSyncEnd，消除客户端秒回 PageAck(-1) 的 TOCTOU 竞态
+	if len(messageQueue) > 0 {
+		pageSize := h.App.Config().App.SyncDownChunkNum
+		if pageSize <= 0 {
+			pageSize = 50 // 默认值防呆
+		}
+		window := 0
+		if c.ProtoVersion >= 2 {
+			window = h.App.Config().App.PipelineWindowDownClamped()
+		}
+		uid := c.User.UID
+		entry := &syncDownloadEntry{
+			UID:          uid,
+			Context:      params.Context,
+			TypeName:     "note",
+			Vault:        params.Vault,
+			MessageQueue: messageQueue,
+			PageSize:     pageSize,
+			Window:       window,
+			ConnDone:     connDoneChan(c),
+			FillContent: func(ctx context.Context, noteID int64) (string, error) {
+				n, err := noteSvc.GetByID(ctx, uid, noteID)
+				if err != nil {
+					return "", err
+				}
+				if n == nil {
+					return "", fmt.Errorf("note %d not found", noteID)
+				}
+				return n.Content, nil
+			},
+		}
+		syncDownloadStore(uid, params.Context, "note", entry)
+	}
+
 	// Send NoteSyncEnd message, containing all counts
 	// 发送 NoteSyncEnd 消息，包含所有统计计数
 	c.ToResponse(code.Success.WithData(
@@ -1208,40 +1315,6 @@ func (h *NoteWSHandler) doNoteSync(c *pkgapp.WebsocketClient, params *dto.NoteSy
 			NeedDeleteCount:    needDeleteCount,
 		},
 	).WithVault(params.Vault).WithContext(params.Context), NoteSyncEnd)
-
-	// 在 End 消息后，启动受控分页发送流程
-	if len(messageQueue) > 0 {
-		pageSize := h.App.Config().App.SyncDownChunkNum
-		if pageSize <= 0 {
-			pageSize = 50 // 默认值防呆
-		}
-		// 窗口协商：仅 pv>=2 连接启用下行窗口，旧连接固定 0（stop-and-wait，见设计 §4.2/§4.4）
-		// Window negotiation: only pv>=2 connections get the download window enabled, old
-		// connections stay at 0 (stop-and-wait, see design §4.2/§4.4)
-		window := 0
-		if c.ProtoVersion >= 2 {
-			window = h.App.Config().App.PipelineWindowDownClamped()
-		}
-		uid := c.User.UID
-		entry := &syncDownloadEntry{
-			Context:      params.Context,
-			TypeName:     "note",
-			Vault:        params.Vault,
-			MessageQueue: messageQueue,
-			PageSize:     pageSize,
-			Window:       window,
-			FillContent: func(ctx context.Context, noteID int64) (string, error) {
-				n, err := noteSvc.GetByID(ctx, uid, noteID)
-				if err != nil {
-					return "", err
-				}
-				return n.Content, nil
-			},
-		}
-		entry.ConnDone = connDone(c)
-		syncDownloadStore(params.Context, "note", entry)
-		// 默认不自动发送，等待客户端拉取
-	}
 }
 
 // NoteSyncPageAck handles WebSocket messages for client page ACK
@@ -1254,16 +1327,14 @@ func (h *NoteWSHandler) NoteSyncPageAck(c *pkgapp.WebsocketClient, msg *pkgapp.W
 		return
 	}
 
-	entry, ok := syncDownloadGet(params.Context, "note")
+	entry, ok := syncDownloadGet(c.User.UID, params.Context, "note")
 	if !ok {
-		h.App.Logger().Warn("NoteSyncPageAck: sync download entry not found",
+		h.App.Logger().Warn("NoteSyncPageAck: sync download entry not found, sending terminal page",
 			zap.String(logger.FieldTraceID, c.TraceID),
-			zap.String("context", params.Context))
-		// When the in-memory context has expired (e.g., server restart or TTL eviction),
-		// reply with an empty NoteSyncEnd so the client resets pagination state and avoids a 15s resend loop.
-		// 内存态 context 失效（服务重启/TTL 回收）时，主动回一条全 0 counts 的 NoteSyncEnd，
-		// 避免客户端陷入每 15 秒重发的死循环，使其重置分页状态并重新协商。
-		c.ToResponse(code.Success.WithData(dto.NoteSyncEndMessage{LastTime: 0}).WithVault(params.Vault).WithContext(params.Context), NoteSyncEnd)
+			zap.String("context", params.Context),
+			zap.String("vault", params.Vault),
+			zap.Int("pageIndex", params.PageIndex))
+		sendTerminalSyncPageFunc(c, "note", params.Vault, params.Context, params.PageIndex+1, h.App.Config().App.SyncDownChunkNum)
 		return
 	}
 

@@ -4,12 +4,12 @@ package websocket_router
 
 import (
 	"context"
-	"encoding/json"
 	"strings"
 
 	"github.com/haierkeys/fast-note-sync-service/internal/app"
 	pkgapp "github.com/haierkeys/fast-note-sync-service/pkg/app"
 	"github.com/haierkeys/fast-note-sync-service/pkg/code"
+	"github.com/haierkeys/fast-note-sync-service/pkg/util"
 	"go.uber.org/zap"
 )
 
@@ -27,6 +27,20 @@ func NewWSHandler(a *app.App) *WSHandler {
 	return &WSHandler{App: a}
 }
 
+// normalizePathAndHash normalizes p with util.NormalizePath and recomputes pathHash when
+// normalization changes the path or when pathHash is empty.
+// normalizePathAndHash 使用 util.NormalizePath 规范化路径，当路径变化或 pathHash 为空时重算哈希。
+func normalizePathAndHash(p, pathHash string) (string, string) {
+	norm := util.NormalizePath(p)
+	if norm == "" {
+		return p, pathHash
+	}
+	if norm != p || pathHash == "" {
+		return norm, util.EncodeHash32(norm)
+	}
+	return norm, pathHash
+}
+
 // logError records error log, including Trace ID
 // Directly use WebsocketClient.TraceID field, avoiding fetching from potentially invalid HTTP context
 // logError 记录错误日志，包含 Trace ID
@@ -39,7 +53,7 @@ func (h *WSHandler) logError(c *pkgapp.WebsocketClient, method string, err error
 
 	// If connection closed error and context canceled, downgrade log level
 	// 如果是连接关闭导致的错误且 context 已取消，降级日志级别
-	if isNetworkClosedError(err) && c != nil && c.Context().Err() != nil {
+	if isNetworkClosedError(err) && c != nil && c.WsCtx != nil && c.Context().Err() != nil {
 		h.logDebug(c, method, zap.Error(err))
 		return
 	}
@@ -87,19 +101,14 @@ func (h *WSHandler) logWarn(c *pkgapp.WebsocketClient, method string, fields ...
 	h.App.Logger().Warn(method, allFields...)
 }
 
-// extractMsgMeta extracts context/vault/path from raw WebSocket JSON payload for error tracing.
-// extractMsgMeta 从原始 WebSocket JSON 载荷中提取 context/vault/path，用于错误定位。
-func extractMsgMeta(data []byte) (msgCtx, vault, path string) {
+// extractMsgMeta extracts context/vault/path from raw WebSocket payload (JSON or Protobuf) for error tracing.
+// extractMsgMeta 从原始 WebSocket 载荷（兼容 JSON 与 Protobuf）中提取 context/vault/path，用于错误定位。
+func extractMsgMeta(useProtobuf bool, action string, data []byte) (msgCtx, vault, path string) {
 	if len(data) == 0 {
-		return
+		return "", "", ""
 	}
-	var meta struct {
-		Context string `json:"context"`
-		Vault   string `json:"vault"`
-		Path    string `json:"path"`
-	}
-	_ = json.Unmarshal(data, &meta) // Ignore error; unrecognized fields are simply empty // 忽略错误，未识别字段为空即可
-	return meta.Context, meta.Vault, meta.Path
+	vault, path, _, _, _, msgCtx, _ = ExtractMsgMeta(useProtobuf, action, data)
+	return msgCtx, vault, path
 }
 
 // respondError unified error response method
@@ -112,7 +121,9 @@ func (h *WSHandler) respondError(c *pkgapp.WebsocketClient, codeErr *code.Code, 
 	// 若传入了 msg，则自动提取请求元数据并附加到错误响应中。
 	if len(msg) > 0 && msg[0] != nil {
 		m := msg[0]
-		msgCtx, vault, path := extractMsgMeta(m.Data)
+		usePB := c != nil && c.UseProtobuf()
+		msgCtx, vault, path := extractMsgMeta(usePB, m.Type, m.Data)
+		clientOpID := ExtractClientOpID(usePB, m.Type, m.Data)
 		if cErr, ok := err.(*code.Code); ok {
 			enriched := cErr
 			if msgCtx != "" {
@@ -123,6 +134,9 @@ func (h *WSHandler) respondError(c *pkgapp.WebsocketClient, codeErr *code.Code, 
 			}
 			if path != "" {
 				enriched = enriched.WithPath(path)
+			}
+			if clientOpID != "" {
+				enriched = enriched.WithClientOpID(clientOpID)
 			}
 			c.ToResponse(enriched, m.Type)
 			return
@@ -137,6 +151,9 @@ func (h *WSHandler) respondError(c *pkgapp.WebsocketClient, codeErr *code.Code, 
 		if path != "" {
 			enriched = enriched.WithPath(path)
 		}
+		if clientOpID != "" {
+			enriched = enriched.WithClientOpID(clientOpID)
+		}
 		c.ToResponse(enriched, m.Type)
 		return
 	}
@@ -149,6 +166,33 @@ func (h *WSHandler) respondError(c *pkgapp.WebsocketClient, codeErr *code.Code, 
 	c.ToResponse(codeErr.WithDetails(err.Error()))
 }
 
+// respondErrorWithMeta sends an error response with explicit vault/context/path/action metadata
+// (used by handlers such as do*Sync that operate on already-bound DTOs rather than raw WebSocketMessage).
+func (h *WSHandler) respondErrorWithMeta(c *pkgapp.WebsocketClient, codeErr *code.Code, err error, method, action, vault, msgCtx, path string) {
+	h.logError(c, method, err)
+
+	var enriched *code.Code
+	if cErr, ok := err.(*code.Code); ok {
+		enriched = cErr
+	} else {
+		enriched = codeErr.WithDetails(err.Error())
+	}
+	if msgCtx != "" {
+		enriched = enriched.WithContext(msgCtx)
+	}
+	if vault != "" {
+		enriched = enriched.WithVault(vault)
+	}
+	if path != "" {
+		enriched = enriched.WithPath(path)
+	}
+	if action != "" {
+		c.ToResponse(enriched, action)
+		return
+	}
+	c.ToResponse(enriched)
+}
+
 // respondErrorWithData unified error response method with data
 // Records error log and sends error response with Details and Data to client
 // respondErrorWithData 带数据的统一错误响应方法
@@ -159,8 +203,13 @@ func (h *WSHandler) respondErrorWithData(c *pkgapp.WebsocketClient, codeErr *cod
 	// 若传入了 msg，则自动提取请求元数据并附加到错误响应中。
 	if len(msg) > 0 && msg[0] != nil {
 		m := msg[0]
-		msgCtx, vault, path := extractMsgMeta(m.Data)
+		usePB := c != nil && c.UseProtobuf()
+		msgCtx, vault, path := extractMsgMeta(usePB, m.Type, m.Data)
+		clientOpID := ExtractClientOpID(usePB, m.Type, m.Data)
 		enriched := codeErr.WithData(data)
+		if !enriched.HaveDetails() && err != nil {
+			enriched = enriched.WithDetails(err.Error())
+		}
 		if msgCtx != "" {
 			enriched = enriched.WithContext(msgCtx)
 		}
@@ -169,6 +218,9 @@ func (h *WSHandler) respondErrorWithData(c *pkgapp.WebsocketClient, codeErr *cod
 		}
 		if path != "" {
 			enriched = enriched.WithPath(path)
+		}
+		if clientOpID != "" {
+			enriched = enriched.WithClientOpID(clientOpID)
 		}
 		c.ToResponse(enriched, m.Type)
 		return
@@ -196,7 +248,7 @@ func LogErrorWithLogger(logger *zap.Logger, c *pkgapp.WebsocketClient, method st
 
 	// If connection closed error and context canceled, downgrade log level
 	// 如果是连接关闭导致的错误且 context 已取消，降级日志级别
-	if isNetworkClosedError(err) && c != nil && c.Context().Err() != nil {
+	if isNetworkClosedError(err) && c != nil && c.WsCtx != nil && c.Context().Err() != nil {
 		allFields := []zap.Field{zap.String("traceId", traceID), zap.Error(err)}
 		logger.Debug(method, allFields...)
 		return
