@@ -30,6 +30,12 @@ func (m *MockSyncLogRepository) List(ctx context.Context, uid int64, logType, ac
 	return args.Get(0).([]*domain.SyncLog), args.Get(1).(int64), args.Error(2)
 }
 
+func (m *MockSyncLogRepository) LatestOrigins(ctx context.Context, uid, vaultID int64, kind domain.SyncLogType, hashes []string) ([]domain.SyncOrigin, error) {
+	args := m.Called(ctx, uid, vaultID, kind, hashes)
+	rows, _ := args.Get(0).([]domain.SyncOrigin)
+	return rows, args.Error(1)
+}
+
 func (m *MockSyncLogRepository) CleanupByTime(ctx context.Context, timestamp int64, uid int64) error {
 	args := m.Called(ctx, timestamp, uid)
 	return args.Error(0)
