@@ -112,6 +112,7 @@ func DeReceiveProtobufToDTO(action WebSocketReceiveAction, data []byte, obj any)
 			dest.CreateOnly = pbMsg.CreateOnly
 			dest.Context = pbMsg.Context
 			dest.IsConflictResolved = pbMsg.IsConflictResolved
+			dest.ClientOpID = pbMsg.ClientOpId
 			return true, nil
 		}
 	// "NoteCheck"
@@ -767,6 +768,7 @@ func enSendDataPayload(action WebSocketSendAction, data any) ([]byte, error) {
 	case NoteModifyAck:
 		if src, ok := data.(dto.NoteModifyAckMessage); ok {
 			pbMsg := &v1.NoteModifyAckMessage{
+				ClientOpId: src.ClientOpID,
 				LastTime: src.LastTime,
 				Path:     src.Path,
 				PathHash: src.PathHash,
