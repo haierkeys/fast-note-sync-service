@@ -21,6 +21,7 @@ type NoteUpdateCheckRequest struct {
 // NoteModifyOrCreateRequest Request parameters for creating or modifying a note
 // 用于创建或修改笔记的请求参数
 type NoteModifyOrCreateRequest struct {
+	ClientOpID string `json:"clientOpId,omitempty"` // Opaque upload ID / 上传关联 ID
 	Vault           string `json:"vault" form:"vault" binding:"required" example:"MyVault"`      // Vault name // 保险库名称
 	Path            string `json:"path" form:"path" binding:"required" example:"ReadMe.md"`      // Note path // 笔记路径
 	PathHash        string `json:"pathHash" form:"pathHash" example:"hash123"`                   // Path hash // 路径哈希
