@@ -59,9 +59,9 @@ func TestSyncBatchEntry_MarkBatchReceived_ConcurrentSafe(t *testing.T) {
 // syncBatchGetOrCreate have a non-nil ReceivedIndexes map ready to use.
 func TestSyncBatchGetOrCreate_InitializesReceivedIndexes(t *testing.T) {
 	ctx := "test-ctx-" + t.Name()
-	defer syncBatchDelete(ctx, "note")
+	defer syncBatchDelete(1, ctx, "note")
 
-	entry, created := syncBatchGetOrCreate(ctx, "note", 3)
+	entry, created := syncBatchGetOrCreate(1, ctx, "note", 3)
 	if !created {
 		t.Fatal("expected created=true for a brand new context+type entry")
 	}
@@ -84,21 +84,21 @@ func TestSyncBatchGetOrCreate_InitializesReceivedIndexes(t *testing.T) {
 // Debug log at the S3 call sites is meant to surface.
 func TestSyncBatchGetOrCreate_CreatedFlag_S3Regression(t *testing.T) {
 	ctx := "test-ctx-" + t.Name()
-	defer syncBatchDelete(ctx, "note")
+	defer syncBatchDelete(1, ctx, "note")
 
-	_, created := syncBatchGetOrCreate(ctx, "note", 3)
+	_, created := syncBatchGetOrCreate(1, ctx, "note", 3)
 	if !created {
 		t.Fatal("first call: expected created=true")
 	}
 
-	_, created = syncBatchGetOrCreate(ctx, "note", 3)
+	_, created = syncBatchGetOrCreate(1, ctx, "note", 3)
 	if created {
 		t.Fatal("second call for the same context+type: expected created=false (entry reused)")
 	}
 
-	syncBatchDelete(ctx, "note")
+	syncBatchDelete(1, ctx, "note")
 
-	_, created = syncBatchGetOrCreate(ctx, "note", 3)
+	_, created = syncBatchGetOrCreate(1, ctx, "note", 3)
 	if !created {
 		t.Fatal("call after delete (simulating a late retransmit after doSync collected): expected created=true (orphan rebuild)")
 	}

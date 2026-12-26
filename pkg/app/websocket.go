@@ -766,6 +766,29 @@ func (c *WebsocketClient) ToResponse(code *code.Code, action ...string) {
 			content.Data = map[string]string{"path": code.Path()}
 		}
 	}
+	// Echo optional clientOpId on error ACKs (JSON data map and typed Protobuf ACK payload).
+	// 在错误 ACK 中回显可选 clientOpId（JSON data 映射与 Protobuf 类型化 ACK 载荷）。
+	if !content.Status && code.ClientOpID() != "" {
+		if content.Data == nil {
+			content.Data = map[string]string{"clientOpId": code.ClientOpID()}
+		} else if metadata, ok := content.Data.(map[string]string); ok {
+			cloned := make(map[string]string, len(metadata)+1)
+			for k, v := range metadata {
+				cloned[k] = v
+			}
+			cloned["clientOpId"] = code.ClientOpID()
+			content.Data = cloned
+		} else if metadata, ok := content.Data.(map[string]any); ok {
+			cloned := make(map[string]any, len(metadata)+1)
+			for k, v := range metadata {
+				cloned[k] = v
+			}
+			if _, exists := cloned["clientOpId"]; !exists {
+				cloned["clientOpId"] = code.ClientOpID()
+			}
+			content.Data = cloned
+		}
+	}
 	if code.HavePageIndex() {
 		content.PageIndex = code.PageIndex()
 	}

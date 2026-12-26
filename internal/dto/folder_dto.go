@@ -25,6 +25,9 @@ type FolderCreateRequest struct {
 	Path     string `json:"path" form:"path" binding:"required" example:"NewFolder"` // Folder path // 文件夹路径
 	PathHash string `json:"pathHash" form:"pathHash" example:"fhash456"`             // Path hash // 路径哈希
 	Context  string `json:"context" form:"context" example:"ctx123"`                 // Context // 同步上下文
+	// ClientOpID opaque client operation identifier echoed back in matching ACK; optional
+	// ClientOpID 客户端操作 ID，在对应 ACK 中原样回显；可选字段
+	ClientOpID string `json:"clientOpId,omitempty"`
 }
 
 // FolderDeleteRequest Request parameters for deleting a folder
@@ -34,6 +37,11 @@ type FolderDeleteRequest struct {
 	Path     string `json:"path" form:"path" binding:"required" example:"OldFolder"` // Folder path // 文件夹路径
 	PathHash string `json:"pathHash" form:"pathHash" example:"fhash789"`             // Path hash // 路径哈希
 	Context  string `json:"context" form:"context" example:"ctx123"`                 // Context // 同步上下文
+	// Validated HTTP mirror precondition. Never bind this from the request body.
+	MirrorTarget *FolderDTO `json:"-" form:"-" swaggerignore:"true"`
+	// ClientOpID opaque client operation identifier echoed back in matching ACK; optional
+	// ClientOpID 客户端操作 ID，在对应 ACK 中原样回显；可选字段
+	ClientOpID string `json:"clientOpId,omitempty"`
 }
 
 // FolderSyncCheckRequest Parameters for single record check during synchronization
@@ -54,14 +62,15 @@ type FolderSyncDelFolder struct {
 // FolderSyncRequest Synchronization request body
 // 同步请求主体
 type FolderSyncRequest struct {
-	Context        string                   `json:"context" form:"context" example:"task123"`                // Context // 上下文
-	Vault          string                   `json:"vault" form:"vault" binding:"required" example:"MyVault"` // Vault name // 保险库名称
-	LastTime       int64                    `json:"lastTime" form:"lastTime" example:"1700000000"`           // Last sync time // 最后同步时间
-	BatchIndex     int                      `json:"batchIndex" form:"batchIndex" example:"0"`               // Current batch index (0-based) // 当前批次索引（0 起）
-	TotalBatches   int                      `json:"totalBatches" form:"totalBatches" example:"1"`           // Total batch count // 总批次数
-	Folders        []FolderSyncCheckRequest `json:"folders" form:"folders"`                                  // Folders to check // 待检查文件夹列表
-	DelFolders     []FolderSyncDelFolder    `json:"delFolders" form:"delFolders"`                            // Folders to delete // 待删除文件夹列表
-	MissingFolders []FolderSyncDelFolder    `json:"missingFolders" form:"missingFolders"`                    // Missing folders // 缺失文件夹列表
+	Direction      string                   `json:"direction,omitempty" form:"direction" binding:"omitempty,oneof=pull push"` // Empty preserves bidirectional sync.
+	Context        string                   `json:"context" form:"context" example:"task123"`                                 // Context // 上下文
+	Vault          string                   `json:"vault" form:"vault" binding:"required" example:"MyVault"`                  // Vault name // 保险库名称
+	LastTime       int64                    `json:"lastTime" form:"lastTime" example:"1700000000"`                            // Last sync time // 最后同步时间
+	BatchIndex     int                      `json:"batchIndex" form:"batchIndex" example:"0"`                                 // Current batch index (0-based) // 当前批次索引（0 起）
+	TotalBatches   int                      `json:"totalBatches" form:"totalBatches" example:"1"`                             // Total batch count // 总批次数
+	Folders        []FolderSyncCheckRequest `json:"folders" form:"folders"`                                                   // Folders to check // 待检查文件夹列表
+	DelFolders     []FolderSyncDelFolder    `json:"delFolders" form:"delFolders"`                                             // Folders to delete // 待删除文件夹列表
+	MissingFolders []FolderSyncDelFolder    `json:"missingFolders" form:"missingFolders"`                                     // Missing folders // 缺失文件夹列表
 }
 
 // FolderRenameRequest Request parameters for folder renaming
@@ -73,6 +82,9 @@ type FolderRenameRequest struct {
 	OldPath     string `json:"oldPath" form:"oldPath" binding:"required" example:"OldFolder"`         // Old path // 旧路径
 	OldPathHash string `json:"oldPathHash" form:"oldPathHash" binding:"required" example:"ofhash456"` // Old path hash // 旧路径哈希
 	Context     string `json:"context" form:"context" example:"ctx123"`                               // Context // 同步上下文
+	// ClientOpID opaque client operation identifier echoed back in matching ACK; optional
+	// ClientOpID 客户端操作 ID，在对应 ACK 中原样回显；可选字段
+	ClientOpID string `json:"clientOpId,omitempty"`
 }
 
 // FolderContentRequest Request parameters for retrieving folder contents

@@ -2,11 +2,14 @@ package websocket_router
 
 import (
 	"fmt"
+	"strings"
+	"unicode/utf8"
 
 	"github.com/haierkeys/fast-note-sync-service/internal/dto"
 	v1 "github.com/haierkeys/fast-note-sync-service/internal/proto/v1"
 	pkgapp "github.com/haierkeys/fast-note-sync-service/pkg/app"
 	"github.com/haierkeys/fast-note-sync-service/pkg/json"
+	"go.uber.org/zap"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -26,6 +29,286 @@ func DeReceivePacket(data []byte) (WebSocketReceiveAction, []byte, error) {
 		return "", nil, err
 	}
 	return WebSocketReceiveAction(env.Type), env.Data, nil
+}
+
+// ExtractMsgMeta extracts protocol-agnostic routing/security metadata (vault, path, pathHash,
+// oldPath, oldPathHash, context) from either Protobuf or JSON WebSocket payloads.
+// ExtractMsgMeta 协议无关地从 Protobuf 或 JSON 载荷中提取元数据（vault、path、pathHash、oldPath、oldPathHash、context）。
+func ExtractMsgMeta(useProtobuf bool, action string, data []byte) (vault, path, pathHash, oldPath, oldPathHash, msgCtx string, err error) {
+	if !useProtobuf {
+		if len(data) == 0 {
+			return "", "", "", "", "", "", fmt.Errorf("empty payload for action %s", action)
+		}
+		var meta struct {
+			Vault       string `json:"vault"`
+			Path        string `json:"path"`
+			PathHash    string `json:"pathHash"`
+			OldPath     string `json:"oldPath"`
+			OldPathHash string `json:"oldPathHash"`
+			Context     string `json:"context"`
+			Name        string `json:"name"`
+		}
+		if err = json.Unmarshal(data, &meta); err != nil {
+			return "", "", "", "", "", "", err
+		}
+		p := meta.Path
+		if p == "" {
+			p = meta.Name
+		}
+		return meta.Vault, p, meta.PathHash, meta.OldPath, meta.OldPathHash, meta.Context, nil
+	}
+
+	switch action {
+	case ClientReceiveInfo:
+		var pbMsg v1.ClientInfoMessage
+		if err = proto.Unmarshal(data, &pbMsg); err != nil {
+			return "", "", "", "", "", "", err
+		}
+		return "", "", "", "", "", "", nil
+
+	// 1. Note Messages
+	case NoteReceiveSync:
+		var pbMsg v1.NoteSyncRequest
+		if err = proto.Unmarshal(data, &pbMsg); err != nil {
+			return "", "", "", "", "", "", err
+		}
+		return pbMsg.Vault, "", "", "", "", pbMsg.Context, nil
+	case NoteReceiveModify:
+		var pbMsg v1.NoteModifyOrCreateRequest
+		if err = proto.Unmarshal(data, &pbMsg); err != nil {
+			return "", "", "", "", "", "", err
+		}
+		return pbMsg.Vault, pbMsg.Path, pbMsg.PathHash, "", "", pbMsg.Context, nil
+	case NoteReceiveCheck:
+		var pbMsg v1.NoteUpdateCheckRequest
+		if err = proto.Unmarshal(data, &pbMsg); err != nil {
+			return "", "", "", "", "", "", err
+		}
+		return pbMsg.Vault, pbMsg.Path, pbMsg.PathHash, "", "", "", nil
+	case NoteReceiveDelete:
+		var pbMsg v1.NoteDeleteRequest
+		if err = proto.Unmarshal(data, &pbMsg); err != nil {
+			return "", "", "", "", "", "", err
+		}
+		return pbMsg.Vault, pbMsg.Path, pbMsg.PathHash, "", "", pbMsg.Context, nil
+	case NoteReceiveRename:
+		var pbMsg v1.NoteRenameRequest
+		if err = proto.Unmarshal(data, &pbMsg); err != nil {
+			return "", "", "", "", "", "", err
+		}
+		return pbMsg.Vault, pbMsg.Path, pbMsg.PathHash, pbMsg.OldPath, pbMsg.OldPathHash, pbMsg.Context, nil
+	case NoteReceiveRePush:
+		var pbMsg v1.NoteGetRequest
+		if err = proto.Unmarshal(data, &pbMsg); err != nil {
+			return "", "", "", "", "", "", err
+		}
+		return pbMsg.Vault, pbMsg.Path, pbMsg.PathHash, "", "", "", nil
+	case NoteSyncPageAck:
+		var pbMsg v1.NoteSyncPageAckRequest
+		if err = proto.Unmarshal(data, &pbMsg); err != nil {
+			return "", "", "", "", "", "", err
+		}
+		return pbMsg.Vault, "", "", "", "", pbMsg.Context, nil
+
+	// 2. File Messages
+	case FileReceiveSync:
+		var pbMsg v1.FileSyncRequest
+		if err = proto.Unmarshal(data, &pbMsg); err != nil {
+			return "", "", "", "", "", "", err
+		}
+		return pbMsg.Vault, "", "", "", "", pbMsg.Context, nil
+	case FileReceiveUploadCheck:
+		var pbMsg v1.FileUploadCheckRequest
+		if err = proto.Unmarshal(data, &pbMsg); err != nil {
+			return "", "", "", "", "", "", err
+		}
+		return pbMsg.Vault, pbMsg.Path, pbMsg.PathHash, "", "", pbMsg.Context, nil
+	case FileReceiveDelete:
+		var pbMsg v1.FileDeleteRequest
+		if err = proto.Unmarshal(data, &pbMsg); err != nil {
+			return "", "", "", "", "", "", err
+		}
+		return pbMsg.Vault, pbMsg.Path, pbMsg.PathHash, "", "", pbMsg.Context, nil
+	case FileReceiveRename:
+		var pbMsg v1.FileRenameRequest
+		if err = proto.Unmarshal(data, &pbMsg); err != nil {
+			return "", "", "", "", "", "", err
+		}
+		return pbMsg.Vault, pbMsg.Path, pbMsg.PathHash, pbMsg.OldPath, pbMsg.OldPathHash, pbMsg.Context, nil
+	case FileReceiveChunkDownload:
+		var pbMsg v1.FileChunkDownloadRequest
+		if err = proto.Unmarshal(data, &pbMsg); err != nil {
+			return "", "", "", "", "", "", err
+		}
+		return pbMsg.Vault, pbMsg.Path, pbMsg.PathHash, "", "", pbMsg.Context, nil
+	case FileReceiveRePush:
+		var pbMsg v1.FileGetRequest
+		if err = proto.Unmarshal(data, &pbMsg); err != nil {
+			return "", "", "", "", "", "", err
+		}
+		return pbMsg.Vault, pbMsg.Path, pbMsg.PathHash, "", "", pbMsg.Context, nil
+	case FileSyncPageAck:
+		var pbMsg v1.FileSyncPageAckRequest
+		if err = proto.Unmarshal(data, &pbMsg); err != nil {
+			return "", "", "", "", "", "", err
+		}
+		return pbMsg.Vault, "", "", "", "", pbMsg.Context, nil
+
+	// 3. Setting Messages
+	case SettingReceiveSync:
+		var pbMsg v1.SettingSyncRequest
+		if err = proto.Unmarshal(data, &pbMsg); err != nil {
+			return "", "", "", "", "", "", err
+		}
+		return pbMsg.Vault, "", "", "", "", pbMsg.Context, nil
+	case SettingReceiveModify:
+		var pbMsg v1.SettingModifyOrCreateRequest
+		if err = proto.Unmarshal(data, &pbMsg); err != nil {
+			return "", "", "", "", "", "", err
+		}
+		return pbMsg.Vault, pbMsg.Path, pbMsg.PathHash, "", "", pbMsg.Context, nil
+	case SettingReceiveCheck:
+		var pbMsg v1.SettingUpdateCheckRequest
+		if err = proto.Unmarshal(data, &pbMsg); err != nil {
+			return "", "", "", "", "", "", err
+		}
+		return pbMsg.Vault, pbMsg.Path, pbMsg.PathHash, "", "", "", nil
+	case SettingReceiveDelete:
+		var pbMsg v1.SettingDeleteRequest
+		if err = proto.Unmarshal(data, &pbMsg); err != nil {
+			return "", "", "", "", "", "", err
+		}
+		return pbMsg.Vault, pbMsg.Path, pbMsg.PathHash, "", "", pbMsg.Context, nil
+	case SettingReceiveClear:
+		var pbMsg v1.SettingClearRequest
+		if err = proto.Unmarshal(data, &pbMsg); err != nil {
+			return "", "", "", "", "", "", err
+		}
+		return pbMsg.Vault, "", "", "", "", "", nil
+	case SettingReceiveRePush:
+		var pbMsg v1.SettingGetRequest
+		if err = proto.Unmarshal(data, &pbMsg); err != nil {
+			return "", "", "", "", "", "", err
+		}
+		return pbMsg.Vault, pbMsg.Path, pbMsg.PathHash, "", "", "", nil
+	case SettingSyncPageAck:
+		var pbMsg v1.SettingSyncPageAckRequest
+		if err = proto.Unmarshal(data, &pbMsg); err != nil {
+			return "", "", "", "", "", "", err
+		}
+		return pbMsg.Vault, "", "", "", "", pbMsg.Context, nil
+
+	// 4. Folder Messages
+	case FolderReceiveSync:
+		var pbMsg v1.FolderSyncRequest
+		if err = proto.Unmarshal(data, &pbMsg); err != nil {
+			return "", "", "", "", "", "", err
+		}
+		return pbMsg.Vault, "", "", "", "", pbMsg.Context, nil
+	case FolderReceiveModify:
+		var pbMsg v1.FolderCreateRequest
+		if err = proto.Unmarshal(data, &pbMsg); err != nil {
+			return "", "", "", "", "", "", err
+		}
+		return pbMsg.Vault, pbMsg.Path, pbMsg.PathHash, "", "", pbMsg.Context, nil
+	case FolderReceiveDelete:
+		var pbMsg v1.FolderDeleteRequest
+		if err = proto.Unmarshal(data, &pbMsg); err != nil {
+			return "", "", "", "", "", "", err
+		}
+		return pbMsg.Vault, pbMsg.Path, pbMsg.PathHash, "", "", pbMsg.Context, nil
+	case FolderReceiveRename:
+		var pbMsg v1.FolderRenameRequest
+		if err = proto.Unmarshal(data, &pbMsg); err != nil {
+			return "", "", "", "", "", "", err
+		}
+		return pbMsg.Vault, pbMsg.Path, pbMsg.PathHash, pbMsg.OldPath, pbMsg.OldPathHash, pbMsg.Context, nil
+	case FolderSyncPageAck:
+		var pbMsg v1.FolderSyncPageAckRequest
+		if err = proto.Unmarshal(data, &pbMsg); err != nil {
+			return "", "", "", "", "", "", err
+		}
+		return pbMsg.Vault, "", "", "", "", pbMsg.Context, nil
+	}
+
+	return "", "", "", "", "", "", fmt.Errorf("unknown action: %s", action)
+}
+
+// ExtractClientOpID extracts the optional clientOpId from a JSON or Protobuf request
+// payload (used by error/interceptor ACK paths that only carry routing metadata).
+// ExtractClientOpID 从 JSON 或 Protobuf 请求载荷中提取可选的 clientOpId
+// （用于仅携带路由元数据的错误/拦截 ACK 路径）。
+func ExtractClientOpID(useProtobuf bool, action string, data []byte) string {
+	if len(data) == 0 {
+		return ""
+	}
+	if !useProtobuf {
+		var meta struct {
+			ClientOpID string `json:"clientOpId"`
+		}
+		if err := json.Unmarshal(data, &meta); err != nil {
+			return ""
+		}
+		return meta.ClientOpID
+	}
+	switch action {
+	case NoteReceiveModify:
+		var pbMsg v1.NoteModifyOrCreateRequest
+		if err := proto.Unmarshal(data, &pbMsg); err == nil {
+			return pbMsg.GetClientOpId()
+		}
+	case NoteReceiveDelete:
+		var pbMsg v1.NoteDeleteRequest
+		if err := proto.Unmarshal(data, &pbMsg); err == nil {
+			return pbMsg.GetClientOpId()
+		}
+	case NoteReceiveRename:
+		var pbMsg v1.NoteRenameRequest
+		if err := proto.Unmarshal(data, &pbMsg); err == nil {
+			return pbMsg.GetClientOpId()
+		}
+	case FileReceiveUploadCheck:
+		var pbMsg v1.FileUploadCheckRequest
+		if err := proto.Unmarshal(data, &pbMsg); err == nil {
+			return pbMsg.GetClientOpId()
+		}
+	case FileReceiveDelete:
+		var pbMsg v1.FileDeleteRequest
+		if err := proto.Unmarshal(data, &pbMsg); err == nil {
+			return pbMsg.GetClientOpId()
+		}
+	case FileReceiveRename:
+		var pbMsg v1.FileRenameRequest
+		if err := proto.Unmarshal(data, &pbMsg); err == nil {
+			return pbMsg.GetClientOpId()
+		}
+	case SettingReceiveModify:
+		var pbMsg v1.SettingModifyOrCreateRequest
+		if err := proto.Unmarshal(data, &pbMsg); err == nil {
+			return pbMsg.GetClientOpId()
+		}
+	case SettingReceiveDelete:
+		var pbMsg v1.SettingDeleteRequest
+		if err := proto.Unmarshal(data, &pbMsg); err == nil {
+			return pbMsg.GetClientOpId()
+		}
+	case FolderReceiveModify:
+		var pbMsg v1.FolderCreateRequest
+		if err := proto.Unmarshal(data, &pbMsg); err == nil {
+			return pbMsg.GetClientOpId()
+		}
+	case FolderReceiveDelete:
+		var pbMsg v1.FolderDeleteRequest
+		if err := proto.Unmarshal(data, &pbMsg); err == nil {
+			return pbMsg.GetClientOpId()
+		}
+	case FolderReceiveRename:
+		var pbMsg v1.FolderRenameRequest
+		if err := proto.Unmarshal(data, &pbMsg); err == nil {
+			return pbMsg.GetClientOpId()
+		}
+	}
+	return ""
 }
 
 // DeReceiveProtobufToDTO maps protobuf message data to target DTO object
@@ -53,6 +336,7 @@ func DeReceiveProtobufToDTO(action WebSocketReceiveAction, data []byte, obj any)
 			dest.Protobuf = pbMsg.Protobuf
 			return true, nil
 		}
+		return false, fmt.Errorf("unexpected target type %T for action %s", obj, action)
 
 	// 1. Note Messages
 	// "NoteSync"
@@ -62,6 +346,7 @@ func DeReceiveProtobufToDTO(action WebSocketReceiveAction, data []byte, obj any)
 			return false, err
 		}
 		if dest, ok := obj.(*dto.NoteSyncRequest); ok {
+			dest.Direction = pbMsg.Direction
 			dest.Context = pbMsg.Context
 			dest.Vault = pbMsg.Vault
 			dest.LastTime = pbMsg.LastTime
@@ -93,6 +378,7 @@ func DeReceiveProtobufToDTO(action WebSocketReceiveAction, data []byte, obj any)
 			}
 			return true, nil
 		}
+		return false, fmt.Errorf("unexpected target type %T for action %s", obj, action)
 	// "NoteModify"
 	case NoteReceiveModify:
 		var pbMsg v1.NoteModifyOrCreateRequest
@@ -111,10 +397,11 @@ func DeReceiveProtobufToDTO(action WebSocketReceiveAction, data []byte, obj any)
 			dest.Mtime = pbMsg.Mtime
 			dest.CreateOnly = pbMsg.CreateOnly
 			dest.Context = pbMsg.Context
-			dest.IsConflictResolved = pbMsg.IsConflictResolved
 			dest.ClientOpID = pbMsg.ClientOpId
+			dest.IsConflictResolved = pbMsg.IsConflictResolved
 			return true, nil
 		}
+		return false, fmt.Errorf("unexpected target type %T for action %s", obj, action)
 	// "NoteCheck"
 	case NoteReceiveCheck:
 		var pbMsg v1.NoteUpdateCheckRequest
@@ -130,6 +417,7 @@ func DeReceiveProtobufToDTO(action WebSocketReceiveAction, data []byte, obj any)
 			dest.Mtime = pbMsg.Mtime
 			return true, nil
 		}
+		return false, fmt.Errorf("unexpected target type %T for action %s", obj, action)
 	// "NoteDelete"
 	case NoteReceiveDelete:
 		var pbMsg v1.NoteDeleteRequest
@@ -141,8 +429,10 @@ func DeReceiveProtobufToDTO(action WebSocketReceiveAction, data []byte, obj any)
 			dest.Path = pbMsg.Path
 			dest.PathHash = pbMsg.PathHash
 			dest.Context = pbMsg.Context
+			dest.ClientOpID = pbMsg.ClientOpId
 			return true, nil
 		}
+		return false, fmt.Errorf("unexpected target type %T for action %s", obj, action)
 	// "NoteRename"
 	case NoteReceiveRename:
 		var pbMsg v1.NoteRenameRequest
@@ -156,8 +446,10 @@ func DeReceiveProtobufToDTO(action WebSocketReceiveAction, data []byte, obj any)
 			dest.OldPath = pbMsg.OldPath
 			dest.OldPathHash = pbMsg.OldPathHash
 			dest.Context = pbMsg.Context
+			dest.ClientOpID = pbMsg.ClientOpId
 			return true, nil
 		}
+		return false, fmt.Errorf("unexpected target type %T for action %s", obj, action)
 	// "NoteRePush"
 	case NoteReceiveRePush:
 		var pbMsg v1.NoteGetRequest
@@ -171,6 +463,7 @@ func DeReceiveProtobufToDTO(action WebSocketReceiveAction, data []byte, obj any)
 			dest.IsRecycle = pbMsg.IsRecycle
 			return true, nil
 		}
+		return false, fmt.Errorf("unexpected target type %T for action %s", obj, action)
 
 	// 2. File Messages
 	// "FileSync"
@@ -180,6 +473,7 @@ func DeReceiveProtobufToDTO(action WebSocketReceiveAction, data []byte, obj any)
 			return false, err
 		}
 		if dest, ok := obj.(*dto.FileSyncRequest); ok {
+			dest.Direction = pbMsg.Direction
 			dest.Context = pbMsg.Context
 			dest.Vault = pbMsg.Vault
 			dest.LastTime = pbMsg.LastTime
@@ -212,6 +506,7 @@ func DeReceiveProtobufToDTO(action WebSocketReceiveAction, data []byte, obj any)
 			}
 			return true, nil
 		}
+		return false, fmt.Errorf("unexpected target type %T for action %s", obj, action)
 	// "FileUploadCheck"
 	case FileReceiveUploadCheck:
 		var pbMsg v1.FileUploadCheckRequest
@@ -227,8 +522,10 @@ func DeReceiveProtobufToDTO(action WebSocketReceiveAction, data []byte, obj any)
 			dest.Ctime = pbMsg.Ctime
 			dest.Mtime = pbMsg.Mtime
 			dest.Context = pbMsg.Context
+			dest.ClientOpID = pbMsg.ClientOpId
 			return true, nil
 		}
+		return false, fmt.Errorf("unexpected target type %T for action %s", obj, action)
 	// "FileDelete"
 	case FileReceiveDelete:
 		var pbMsg v1.FileDeleteRequest
@@ -240,8 +537,10 @@ func DeReceiveProtobufToDTO(action WebSocketReceiveAction, data []byte, obj any)
 			dest.Path = pbMsg.Path
 			dest.PathHash = pbMsg.PathHash
 			dest.Context = pbMsg.Context
+			dest.ClientOpID = pbMsg.ClientOpId
 			return true, nil
 		}
+		return false, fmt.Errorf("unexpected target type %T for action %s", obj, action)
 	// "FileRename"
 	case FileReceiveRename:
 		var pbMsg v1.FileRenameRequest
@@ -255,8 +554,10 @@ func DeReceiveProtobufToDTO(action WebSocketReceiveAction, data []byte, obj any)
 			dest.OldPath = pbMsg.OldPath
 			dest.OldPathHash = pbMsg.OldPathHash
 			dest.Context = pbMsg.Context
+			dest.ClientOpID = pbMsg.ClientOpId
 			return true, nil
 		}
+		return false, fmt.Errorf("unexpected target type %T for action %s", obj, action)
 	// "FileChunkDownload"
 	case FileReceiveChunkDownload:
 		var pbMsg v1.FileChunkDownloadRequest
@@ -270,6 +571,7 @@ func DeReceiveProtobufToDTO(action WebSocketReceiveAction, data []byte, obj any)
 			dest.Context = pbMsg.Context
 			return true, nil
 		}
+		return false, fmt.Errorf("unexpected target type %T for action %s", obj, action)
 	// "FileRePush"
 	case FileReceiveRePush:
 		var pbMsg v1.FileGetRequest
@@ -283,6 +585,7 @@ func DeReceiveProtobufToDTO(action WebSocketReceiveAction, data []byte, obj any)
 			dest.Context = pbMsg.Context
 			return true, nil
 		}
+		return false, fmt.Errorf("unexpected target type %T for action %s", obj, action)
 
 	// 3. Setting Messages
 	// "SettingSync"
@@ -322,6 +625,7 @@ func DeReceiveProtobufToDTO(action WebSocketReceiveAction, data []byte, obj any)
 			}
 			return true, nil
 		}
+		return false, fmt.Errorf("unexpected target type %T for action %s", obj, action)
 	// "SettingModify"
 	case SettingReceiveModify:
 		var pbMsg v1.SettingModifyOrCreateRequest
@@ -337,8 +641,10 @@ func DeReceiveProtobufToDTO(action WebSocketReceiveAction, data []byte, obj any)
 			dest.Ctime = pbMsg.Ctime
 			dest.Mtime = pbMsg.Mtime
 			dest.Context = pbMsg.Context
+			dest.ClientOpID = pbMsg.ClientOpId
 			return true, nil
 		}
+		return false, fmt.Errorf("unexpected target type %T for action %s", obj, action)
 	// "SettingCheck"
 	case SettingReceiveCheck:
 		var pbMsg v1.SettingUpdateCheckRequest
@@ -354,6 +660,7 @@ func DeReceiveProtobufToDTO(action WebSocketReceiveAction, data []byte, obj any)
 			dest.Mtime = pbMsg.Mtime
 			return true, nil
 		}
+		return false, fmt.Errorf("unexpected target type %T for action %s", obj, action)
 	// "SettingDelete"
 	case SettingReceiveDelete:
 		var pbMsg v1.SettingDeleteRequest
@@ -365,8 +672,10 @@ func DeReceiveProtobufToDTO(action WebSocketReceiveAction, data []byte, obj any)
 			dest.Path = pbMsg.Path
 			dest.PathHash = pbMsg.PathHash
 			dest.Context = pbMsg.Context
+			dest.ClientOpID = pbMsg.ClientOpId
 			return true, nil
 		}
+		return false, fmt.Errorf("unexpected target type %T for action %s", obj, action)
 	// "SettingClear"
 	case SettingReceiveClear:
 		var pbMsg v1.SettingClearRequest
@@ -377,6 +686,7 @@ func DeReceiveProtobufToDTO(action WebSocketReceiveAction, data []byte, obj any)
 			dest.Vault = pbMsg.Vault
 			return true, nil
 		}
+		return false, fmt.Errorf("unexpected target type %T for action %s", obj, action)
 	// "SettingRePush"
 	case SettingReceiveRePush:
 		var pbMsg v1.SettingGetRequest
@@ -389,6 +699,7 @@ func DeReceiveProtobufToDTO(action WebSocketReceiveAction, data []byte, obj any)
 			dest.PathHash = pbMsg.PathHash
 			return true, nil
 		}
+		return false, fmt.Errorf("unexpected target type %T for action %s", obj, action)
 	// "FolderSync"
 	case FolderReceiveSync:
 		var pbMsg v1.FolderSyncRequest
@@ -396,6 +707,7 @@ func DeReceiveProtobufToDTO(action WebSocketReceiveAction, data []byte, obj any)
 			return false, err
 		}
 		if dest, ok := obj.(*dto.FolderSyncRequest); ok {
+			dest.Direction = pbMsg.Direction
 			dest.Context = pbMsg.Context
 			dest.Vault = pbMsg.Vault
 			dest.LastTime = pbMsg.LastTime
@@ -425,6 +737,7 @@ func DeReceiveProtobufToDTO(action WebSocketReceiveAction, data []byte, obj any)
 			}
 			return true, nil
 		}
+		return false, fmt.Errorf("unexpected target type %T for action %s", obj, action)
 	// "FolderModify"
 	case FolderReceiveModify:
 		var pbMsg v1.FolderCreateRequest
@@ -436,8 +749,10 @@ func DeReceiveProtobufToDTO(action WebSocketReceiveAction, data []byte, obj any)
 			dest.Path = pbMsg.Path
 			dest.PathHash = pbMsg.PathHash
 			dest.Context = pbMsg.Context
+			dest.ClientOpID = pbMsg.ClientOpId
 			return true, nil
 		}
+		return false, fmt.Errorf("unexpected target type %T for action %s", obj, action)
 	// "FolderDelete"
 	case FolderReceiveDelete:
 		var pbMsg v1.FolderDeleteRequest
@@ -449,8 +764,10 @@ func DeReceiveProtobufToDTO(action WebSocketReceiveAction, data []byte, obj any)
 			dest.Path = pbMsg.Path
 			dest.PathHash = pbMsg.PathHash
 			dest.Context = pbMsg.Context
+			dest.ClientOpID = pbMsg.ClientOpId
 			return true, nil
 		}
+		return false, fmt.Errorf("unexpected target type %T for action %s", obj, action)
 	// "FolderRename"
 	case FolderReceiveRename:
 		var pbMsg v1.FolderRenameRequest
@@ -464,8 +781,10 @@ func DeReceiveProtobufToDTO(action WebSocketReceiveAction, data []byte, obj any)
 			dest.OldPath = pbMsg.OldPath
 			dest.OldPathHash = pbMsg.OldPathHash
 			dest.Context = pbMsg.Context
+			dest.ClientOpID = pbMsg.ClientOpId
 			return true, nil
 		}
+		return false, fmt.Errorf("unexpected target type %T for action %s", obj, action)
 	case NoteSyncPageAck:
 		var pbMsg v1.NoteSyncPageAckRequest
 		if err := proto.Unmarshal(data, &pbMsg); err != nil {
@@ -477,6 +796,7 @@ func DeReceiveProtobufToDTO(action WebSocketReceiveAction, data []byte, obj any)
 			dest.PageIndex = int(pbMsg.PageIndex)
 			return true, nil
 		}
+		return false, fmt.Errorf("unexpected target type %T for action %s", obj, action)
 	case FileSyncPageAck:
 		var pbMsg v1.FileSyncPageAckRequest
 		if err := proto.Unmarshal(data, &pbMsg); err != nil {
@@ -488,6 +808,7 @@ func DeReceiveProtobufToDTO(action WebSocketReceiveAction, data []byte, obj any)
 			dest.PageIndex = int(pbMsg.PageIndex)
 			return true, nil
 		}
+		return false, fmt.Errorf("unexpected target type %T for action %s", obj, action)
 	case SettingSyncPageAck:
 		var pbMsg v1.SettingSyncPageAckRequest
 		if err := proto.Unmarshal(data, &pbMsg); err != nil {
@@ -499,6 +820,7 @@ func DeReceiveProtobufToDTO(action WebSocketReceiveAction, data []byte, obj any)
 			dest.PageIndex = int(pbMsg.PageIndex)
 			return true, nil
 		}
+		return false, fmt.Errorf("unexpected target type %T for action %s", obj, action)
 	case FolderSyncPageAck:
 		var pbMsg v1.FolderSyncPageAckRequest
 		if err := proto.Unmarshal(data, &pbMsg); err != nil {
@@ -510,8 +832,53 @@ func DeReceiveProtobufToDTO(action WebSocketReceiveAction, data []byte, obj any)
 			dest.PageIndex = int(pbMsg.PageIndex)
 			return true, nil
 		}
+		return false, fmt.Errorf("unexpected target type %T for action %s", obj, action)
 	}
 	return false, fmt.Errorf("unknown action: %s", action)
+}
+
+// Error ACKs share the success schema's path (and optional clientOpId) fields. Generic errors
+// and extra fields such as sessionID use the client's JSON fallback inside WSResponse.data.
+// 错误 ACK 复用对应消息的 path（以及可选 clientOpId）字段。通用错误及额外字段通过客户端支持的 JSON 编码传递。
+func encodeErrorMetadata(action WebSocketSendAction, data map[string]string) ([]byte, error) {
+	path := sanitizeUTF8(data["path"])
+	clientOpID := sanitizeUTF8(data["clientOpId"])
+	// Only encode as a typed ACK when the metadata contains path/clientOpId alone.
+	// 仅当元数据只包含 path/clientOpId 时编码为对应 ACK 消息。
+	onlyPathOrOpID := true
+	for k := range data {
+		if k != "path" && k != "clientOpId" {
+			onlyPathOrOpID = false
+			break
+		}
+	}
+	if onlyPathOrOpID && (path != "" || clientOpID != "") {
+		switch action {
+		case NoteModifyAck:
+			return proto.Marshal(&v1.NoteModifyAckMessage{Path: path, ClientOpId: clientOpID})
+		case NoteDeleteAck:
+			return proto.Marshal(&v1.NoteDeleteAckMessage{Path: path, ClientOpId: clientOpID})
+		case NoteRenameAck:
+			return proto.Marshal(&v1.NoteRenameAckMessage{Path: path, ClientOpId: clientOpID})
+		case FileUploadAck:
+			return proto.Marshal(&v1.FileUploadAckMessage{Path: path, ClientOpId: clientOpID})
+		case FileDeleteAck:
+			return proto.Marshal(&v1.FileDeleteAckMessage{Path: path, ClientOpId: clientOpID})
+		case FileRenameAck:
+			return proto.Marshal(&v1.FileRenameAckMessage{Path: path, ClientOpId: clientOpID})
+		case FolderModifyAck:
+			return proto.Marshal(&v1.FolderModifyAckMessage{Path: path, ClientOpId: clientOpID})
+		case FolderDeleteAck:
+			return proto.Marshal(&v1.FolderDeleteAckMessage{Path: path, ClientOpId: clientOpID})
+		case FolderRenameAck:
+			return proto.Marshal(&v1.FolderRenameAckMessage{Path: path, ClientOpId: clientOpID})
+		case SettingModifyAck:
+			return proto.Marshal(&v1.SettingModifyAckMessage{Path: path, ClientOpId: clientOpID})
+		case SettingDeleteAck:
+			return proto.Marshal(&v1.SettingDeleteAckMessage{Path: path, ClientOpId: clientOpID})
+		}
+	}
+	return json.Marshal(data)
 }
 
 // EnSendDTOToProtobuf serializes the Res struct to Protobuf WSResponse and wraps it in WSMessage
@@ -520,10 +887,25 @@ func EnSendDTOToProtobuf(action WebSocketSendAction, res *pkgapp.Res) ([]byte, e
 	var innerData []byte
 	var err error
 
+	vault := formatString(res.Vault)
+	msgPath := formatString(res.Path)
+	if msgPath == "" && res.Data != nil {
+		msgPath = extractPathFromData(res.Data)
+	}
+
 	if res.Data != nil {
-		innerData, err = enSendDataPayload(action, res.Data)
+		if metadata, ok := res.Data.(map[string]string); ok && !res.Status {
+			innerData, err = encodeErrorMetadata(action, metadata)
+		} else {
+			innerData, err = enSendDataPayload(action, res.Data)
+		}
 		if err != nil {
-			return nil, err
+			zap.L().Error("EnSendDTOToProtobuf: payload encode failed",
+				zap.String("action", string(action)),
+				zap.String("vault", vault),
+				zap.String("path", msgPath),
+				zap.Error(err))
+			return nil, fmt.Errorf("protobuf payload encode failed (action=%s, vault=%s, path=%s): %w", action, vault, msgPath, err)
 		}
 	}
 
@@ -538,24 +920,34 @@ func EnSendDTOToProtobuf(action WebSocketSendAction, res *pkgapp.Res) ([]byte, e
 		Message:   formatString(res.Message),
 		Data:      innerData,
 		Details:   formatString(res.Details),
-		Vault:     formatString(res.Vault),
+		Vault:     vault,
 		Context:   formatString(res.Context),
 		PageIndex: pageIndex,
 	}
 
 	wsRespBytes, err := proto.Marshal(wsResp)
 	if err != nil {
-		return nil, err
+		zap.L().Error("EnSendDTOToProtobuf: WSResponse marshal failed",
+			zap.String("action", string(action)),
+			zap.String("vault", vault),
+			zap.String("path", msgPath),
+			zap.Error(err))
+		return nil, fmt.Errorf("protobuf WSResponse marshal failed (action=%s, vault=%s, path=%s): %w", action, vault, msgPath, err)
 	}
 
 	envelope := &v1.WSMessage{
-		Type: string(action),
+		Type: sanitizeUTF8(string(action)),
 		Data: wsRespBytes,
 	}
 
 	envelopeBytes, err := proto.Marshal(envelope)
 	if err != nil {
-		return nil, err
+		zap.L().Error("EnSendDTOToProtobuf: WSMessage marshal failed",
+			zap.String("action", string(action)),
+			zap.String("vault", vault),
+			zap.String("path", msgPath),
+			zap.Error(err))
+		return nil, fmt.Errorf("protobuf WSMessage marshal failed (action=%s, vault=%s, path=%s): %w", action, vault, msgPath, err)
 	}
 
 	// Prepend "pb" prefix to the serialized protobuf packet
@@ -567,139 +959,146 @@ func EnSendDTOToProtobuf(action WebSocketSendAction, res *pkgapp.Res) ([]byte, e
 	return result, nil
 }
 
-// enSendDataPayload serializes data payload by action type
-// enSendDataPayload 根据动作类型序列化要发送的数据荷载
+// enSendDataPayload serializes data payload by action type.
+// For known Protobuf actions, both value and pointer DTO types are supported; a type mismatch
+// returns an explicit error instead of silently marshaling JSON into a Protobuf bytes field (#436).
+// All string fields are sanitized to valid UTF-8 to prevent proto3 marshal failures (#448).
 func enSendDataPayload(action WebSocketSendAction, data any) ([]byte, error) {
 	switch action {
 	case NoteSyncPage:
-		if src, ok := data.(dto.SyncPageMessage); ok {
-			pbMsg := &v1.NoteSyncPageMessage{
-				PageIndex:  int32(src.PageIndex),
-				PageSize:   int32(src.PageSize),
-				TotalCount: int32(src.TotalCount),
-				IsLast:     src.IsLast,
-			}
-			return proto.Marshal(pbMsg)
+		src, ok := asValueOrPtr[dto.SyncPageMessage](data)
+		if !ok {
+			return nil, payloadTypeMismatchErr(action, data)
 		}
+		pbMsg := &v1.NoteSyncPageMessage{
+			PageIndex:  int32(src.PageIndex),
+			PageSize:   int32(src.PageSize),
+			TotalCount: int32(src.TotalCount),
+			IsLast:     src.IsLast,
+		}
+		return proto.Marshal(pbMsg)
 	case FileSyncPage:
-		if src, ok := data.(dto.SyncPageMessage); ok {
-			pbMsg := &v1.FileSyncPageMessage{
-				PageIndex:  int32(src.PageIndex),
-				PageSize:   int32(src.PageSize),
-				TotalCount: int32(src.TotalCount),
-				IsLast:     src.IsLast,
-			}
-			return proto.Marshal(pbMsg)
+		src, ok := asValueOrPtr[dto.SyncPageMessage](data)
+		if !ok {
+			return nil, payloadTypeMismatchErr(action, data)
 		}
+		pbMsg := &v1.FileSyncPageMessage{
+			PageIndex:  int32(src.PageIndex),
+			PageSize:   int32(src.PageSize),
+			TotalCount: int32(src.TotalCount),
+			IsLast:     src.IsLast,
+		}
+		return proto.Marshal(pbMsg)
 	case SettingSyncPage:
-		if src, ok := data.(dto.SyncPageMessage); ok {
-			pbMsg := &v1.SettingSyncPageMessage{
-				PageIndex:  int32(src.PageIndex),
-				PageSize:   int32(src.PageSize),
-				TotalCount: int32(src.TotalCount),
-				IsLast:     src.IsLast,
-			}
-			return proto.Marshal(pbMsg)
+		src, ok := asValueOrPtr[dto.SyncPageMessage](data)
+		if !ok {
+			return nil, payloadTypeMismatchErr(action, data)
 		}
+		pbMsg := &v1.SettingSyncPageMessage{
+			PageIndex:  int32(src.PageIndex),
+			PageSize:   int32(src.PageSize),
+			TotalCount: int32(src.TotalCount),
+			IsLast:     src.IsLast,
+		}
+		return proto.Marshal(pbMsg)
 	case FolderSyncPage:
-		if src, ok := data.(dto.SyncPageMessage); ok {
-			pbMsg := &v1.FolderSyncPageMessage{
-				PageIndex:  int32(src.PageIndex),
-				PageSize:   int32(src.PageSize),
-				TotalCount: int32(src.TotalCount),
-				IsLast:     src.IsLast,
-			}
-			return proto.Marshal(pbMsg)
+		src, ok := asValueOrPtr[dto.SyncPageMessage](data)
+		if !ok {
+			return nil, payloadTypeMismatchErr(action, data)
 		}
+		pbMsg := &v1.FolderSyncPageMessage{
+			PageIndex:  int32(src.PageIndex),
+			PageSize:   int32(src.PageSize),
+			TotalCount: int32(src.TotalCount),
+			IsLast:     src.IsLast,
+		}
+		return proto.Marshal(pbMsg)
+
 	// "ClientInfo"
 	case ClientInfo:
-		if src, ok := data.(pkgapp.CheckVersionInfo); ok {
-			pbMsg := &v1.CheckVersionInfo{
-				GithubAvailable:                  src.GithubAvailable,
-				VersionIsNew:                     src.VersionIsNew,
-				VersionNewName:                   src.VersionNewName,
-				VersionNewLink:                   src.VersionNewLink,
-				VersionNewChangelog:              src.VersionNewChangelog,
-				VersionNewChangelogContent:       src.VersionNewChangelogContent,
-				PluginVersionIsNew:               src.PluginVersionIsNew,
-				PluginVersionNewName:             src.PluginVersionNewName,
-				PluginVersionNewLink:             src.PluginVersionNewLink,
-				PluginVersionNewChangelog:        src.PluginVersionNewChangelog,
-				PluginVersionNewChangelogContent: src.PluginVersionNewChangelogContent,
-				SyncUpChunkNum:                   int32(src.SyncUpChunkNum),
-				SyncDownChunkNum:                 int32(src.SyncDownChunkNum),
-				PipelineWindowUp:                 int32(src.PipelineWindowUp),
-				PipelineWindowDown:               int32(src.PipelineWindowDown),
-			}
-			pbMsg.VersionHistory = make([]*v1.HistoricalVersion, len(src.VersionHistory))
-			for i, v := range src.VersionHistory {
-				pbMsg.VersionHistory[i] = &v1.HistoricalVersion{
-					Version:          v.Version,
-					ChangelogContent: v.ChangelogContent,
-				}
-			}
-			pbMsg.PluginVersionHistory = make([]*v1.HistoricalVersion, len(src.PluginVersionHistory))
-			for i, v := range src.PluginVersionHistory {
-				pbMsg.PluginVersionHistory[i] = &v1.HistoricalVersion{
-					Version:          v.Version,
-					ChangelogContent: v.ChangelogContent,
-				}
-			}
-			return proto.Marshal(pbMsg)
+		src, ok := asValueOrPtr[pkgapp.CheckVersionInfo](data)
+		if !ok {
+			return nil, payloadTypeMismatchErr(action, data)
 		}
+		pbMsg := &v1.CheckVersionInfo{
+			GithubAvailable:                  src.GithubAvailable,
+			VersionIsNew:                     src.VersionIsNew,
+			VersionNewName:                   sanitizeUTF8(src.VersionNewName),
+			VersionNewLink:                   sanitizeUTF8(src.VersionNewLink),
+			VersionNewChangelog:              sanitizeUTF8(src.VersionNewChangelog),
+			VersionNewChangelogContent:       sanitizeUTF8(src.VersionNewChangelogContent),
+			PluginVersionIsNew:               src.PluginVersionIsNew,
+			PluginVersionNewName:             sanitizeUTF8(src.PluginVersionNewName),
+			PluginVersionNewLink:             sanitizeUTF8(src.PluginVersionNewLink),
+			PluginVersionNewChangelog:        sanitizeUTF8(src.PluginVersionNewChangelog),
+			PluginVersionNewChangelogContent: sanitizeUTF8(src.PluginVersionNewChangelogContent),
+			SyncUpChunkNum:                   int32(src.SyncUpChunkNum),
+			SyncDownChunkNum:                 int32(src.SyncDownChunkNum),
+			PipelineWindowUp:                 int32(src.PipelineWindowUp),
+			PipelineWindowDown:               int32(src.PipelineWindowDown),
+		}
+		pbMsg.VersionHistory = make([]*v1.HistoricalVersion, len(src.VersionHistory))
+		for i, v := range src.VersionHistory {
+			pbMsg.VersionHistory[i] = &v1.HistoricalVersion{
+				Version:          sanitizeUTF8(v.Version),
+				ChangelogContent: sanitizeUTF8(v.ChangelogContent),
+			}
+		}
+		pbMsg.PluginVersionHistory = make([]*v1.HistoricalVersion, len(src.PluginVersionHistory))
+		for i, v := range src.PluginVersionHistory {
+			pbMsg.PluginVersionHistory[i] = &v1.HistoricalVersion{
+				Version:          sanitizeUTF8(v.Version),
+				ChangelogContent: sanitizeUTF8(v.ChangelogContent),
+			}
+		}
+		return proto.Marshal(pbMsg)
 
 	// 1. Note responses
-	// "NoteSyncModify"
 	case NoteSyncModify:
-		if src, ok := data.(dto.NoteSyncModifyMessage); ok {
-			pbMsg := &v1.NoteSyncModifyMessage{
-				Path:        src.Path,
-				PathHash:    src.PathHash,
-				Content:     src.Content,
-				ContentHash: src.ContentHash,
-				Ctime:       src.Ctime,
-				Mtime:       src.Mtime,
-				LastTime:    src.UpdatedTimestamp,
-			}
-			return proto.Marshal(pbMsg)
+		src, ok := asValueOrPtr[dto.NoteSyncModifyMessage](data)
+		if !ok {
+			return nil, payloadTypeMismatchErr(action, data)
 		}
-	// "NoteSyncDelete"
+		pbMsg := &v1.NoteSyncModifyMessage{
+			Path:        sanitizeUTF8(src.Path),
+			PathHash:    sanitizeUTF8(src.PathHash),
+			Content:     sanitizeUTF8(src.Content),
+			ContentHash: sanitizeUTF8(src.ContentHash),
+			Ctime:       src.Ctime,
+			Mtime:       src.Mtime,
+			LastTime:    src.UpdatedTimestamp,
+		}
+		return proto.Marshal(pbMsg)
 	case NoteSyncDelete:
-		if src, ok := data.(dto.NoteSyncDeleteMessage); ok {
-			pbMsg := &v1.NoteSyncDeleteMessage{
-				Path:     src.Path,
-				PathHash: src.PathHash,
-				Ctime:    src.Ctime,
-				Mtime:    src.Mtime,
-				Size:     src.Size,
-				LastTime: src.UpdatedTimestamp,
-			}
-			return proto.Marshal(pbMsg)
+		src, ok := asValueOrPtr[dto.NoteSyncDeleteMessage](data)
+		if !ok {
+			return nil, payloadTypeMismatchErr(action, data)
 		}
-	// "NoteSyncRename"
+		pbMsg := &v1.NoteSyncDeleteMessage{
+			Path:     sanitizeUTF8(src.Path),
+			PathHash: sanitizeUTF8(src.PathHash),
+			Ctime:    src.Ctime,
+			Mtime:    src.Mtime,
+			Size:     src.Size,
+			LastTime: src.UpdatedTimestamp,
+		}
+		return proto.Marshal(pbMsg)
 	case NoteSyncRename:
-		if src, ok := data.(dto.NoteSyncRenameMessage); ok {
+		if src, ok := asValueOrPtr[dto.NoteSyncRenameMessage](data); ok {
 			pbMsg := &v1.NoteSyncRenameMessage{
-				Path:        src.Path,
-				PathHash:    src.PathHash,
-				ContentHash: src.ContentHash,
+				Path:        sanitizeUTF8(src.Path),
+				PathHash:    sanitizeUTF8(src.PathHash),
+				ContentHash: sanitizeUTF8(src.ContentHash),
 				Ctime:       src.Ctime,
 				Mtime:       src.Mtime,
 				Size:        src.Size,
-				OldPath:     src.OldPath,
-				OldPathHash: src.OldPathHash,
+				OldPath:     sanitizeUTF8(src.OldPath),
+				OldPathHash: sanitizeUTF8(src.OldPathHash),
 				LastTime:    src.UpdatedTimestamp,
 			}
 			return proto.Marshal(pbMsg)
-		} else if m, ok := data.(map[string]interface{}); ok {
-			pbMsg := &v1.NoteSyncRenameMessage{
-				Path:        formatString(m["path"]),
-				PathHash:    formatString(m["pathHash"]),
-				OldPath:     formatString(m["oldPath"]),
-				OldPathHash: formatString(m["oldPathHash"]),
-			}
-			return proto.Marshal(pbMsg)
-		} else if m, ok := data.(map[string]any); ok {
+		}
+		if m, ok := data.(map[string]any); ok {
 			pbMsg := &v1.NoteSyncRenameMessage{
 				Path:        formatString(m["path"]),
 				PathHash:    formatString(m["pathHash"]),
@@ -708,146 +1107,131 @@ func enSendDataPayload(action WebSocketSendAction, data any) ([]byte, error) {
 			}
 			return proto.Marshal(pbMsg)
 		}
-	// "NoteSyncMtime"
+		return nil, payloadTypeMismatchErr(action, data)
 	case NoteSyncMtime:
-		if src, ok := data.(dto.NoteSyncMtimeMessage); ok {
-			pbMsg := &v1.NoteSyncMtimeMessage{
-				Path:     src.Path,
-				Ctime:    src.Ctime,
-				Mtime:    src.Mtime,
-				LastTime: src.UpdatedTimestamp,
-			}
-			return proto.Marshal(pbMsg)
+		src, ok := asValueOrPtr[dto.NoteSyncMtimeMessage](data)
+		if !ok {
+			return nil, payloadTypeMismatchErr(action, data)
 		}
-	// "NoteSyncEnd"
+		pbMsg := &v1.NoteSyncMtimeMessage{
+			Path:     sanitizeUTF8(src.Path),
+			Ctime:    src.Ctime,
+			Mtime:    src.Mtime,
+			LastTime: src.UpdatedTimestamp,
+		}
+		return proto.Marshal(pbMsg)
 	case NoteSyncEnd:
-		if src, ok := data.(dto.NoteSyncEndMessage); ok {
-			pbMsg := &v1.NoteSyncEndMessage{
-				LastTime:           src.LastTime,
-				NeedUploadCount:    src.NeedUploadCount,
-				NeedModifyCount:    src.NeedModifyCount,
-				NeedSyncMtimeCount: src.NeedSyncMtimeCount,
-				NeedDeleteCount:    src.NeedDeleteCount,
-			}
-			return proto.Marshal(pbMsg)
+		src, ok := asValueOrPtr[dto.NoteSyncEndMessage](data)
+		if !ok {
+			return nil, payloadTypeMismatchErr(action, data)
 		}
-	// "NoteSyncNeedPush"
+		pbMsg := &v1.NoteSyncEndMessage{
+			LastTime:           src.LastTime,
+			NeedUploadCount:    src.NeedUploadCount,
+			NeedModifyCount:    src.NeedModifyCount,
+			NeedSyncMtimeCount: src.NeedSyncMtimeCount,
+			NeedDeleteCount:    src.NeedDeleteCount,
+		}
+		return proto.Marshal(pbMsg)
 	case NoteSyncNeedPush:
 		pbMsg := &v1.NoteSyncNeedPushMessage{}
-		var ok bool
-		if src, isOk := data.(dto.NoteSyncNeedPushMessage); isOk {
-			pbMsg.Path = src.Path
-			pbMsg.PathHash = src.PathHash
-			ok = true
-		} else if srcPtr, isOk := data.(*dto.NoteSyncNeedPushMessage); isOk && srcPtr != nil {
-			pbMsg.Path = srcPtr.Path
-			pbMsg.PathHash = srcPtr.PathHash
-			ok = true
-		} else if srcMap, isOk := data.(map[string]interface{}); isOk {
-			if path, isOk := srcMap["path"].(string); isOk {
-				pbMsg.Path = path
-			}
-			if pathHash, isOk := srcMap["pathHash"].(string); isOk {
-				pbMsg.PathHash = pathHash
-			}
-			if serverContent, isOk := srcMap["serverContent"].(string); isOk {
-				pbMsg.ServerContent = serverContent
-			}
-			if baseContent, isOk := srcMap["baseContent"].(string); isOk {
-				pbMsg.BaseContent = baseContent
-			}
-			if serverHash, isOk := srcMap["serverHash"].(string); isOk {
-				pbMsg.ServerHash = serverHash
-			}
-			ok = true
-		}
-		if ok {
+		if src, ok := asValueOrPtr[dto.NoteSyncNeedPushMessage](data); ok {
+			pbMsg.Path = sanitizeUTF8(src.Path)
+			pbMsg.PathHash = sanitizeUTF8(src.PathHash)
 			return proto.Marshal(pbMsg)
 		}
-	// "NoteModifyAck"
+		if srcMap, ok := data.(map[string]any); ok {
+			pbMsg.Path = formatString(srcMap["path"])
+			pbMsg.PathHash = formatString(srcMap["pathHash"])
+			pbMsg.ServerContent = formatString(srcMap["serverContent"])
+			pbMsg.BaseContent = formatString(srcMap["baseContent"])
+			pbMsg.ServerHash = formatString(srcMap["serverHash"])
+			return proto.Marshal(pbMsg)
+		}
+		return nil, payloadTypeMismatchErr(action, data)
 	case NoteModifyAck:
-		if src, ok := data.(dto.NoteModifyAckMessage); ok {
-			pbMsg := &v1.NoteModifyAckMessage{
-				ClientOpId: src.ClientOpID,
-				LastTime: src.LastTime,
-				Path:     src.Path,
-				PathHash: src.PathHash,
-			}
-			return proto.Marshal(pbMsg)
+		src, ok := asValueOrPtr[dto.NoteModifyAckMessage](data)
+		if !ok {
+			return nil, payloadTypeMismatchErr(action, data)
 		}
-	// "NoteRenameAck"
+		pbMsg := &v1.NoteModifyAckMessage{
+			LastTime:   src.LastTime,
+			Path:       sanitizeUTF8(src.Path),
+			PathHash:   sanitizeUTF8(src.PathHash),
+			ClientOpId: sanitizeUTF8(src.ClientOpID),
+		}
+		return proto.Marshal(pbMsg)
 	case NoteRenameAck:
-		if src, ok := data.(dto.NoteRenameAckMessage); ok {
-			pbMsg := &v1.NoteRenameAckMessage{
-				LastTime: src.LastTime,
-				Path:     src.Path,
-				PathHash: src.PathHash,
-			}
-			return proto.Marshal(pbMsg)
+		src, ok := asValueOrPtr[dto.NoteRenameAckMessage](data)
+		if !ok {
+			return nil, payloadTypeMismatchErr(action, data)
 		}
-	// "NoteDeleteAck"
+		pbMsg := &v1.NoteRenameAckMessage{
+			LastTime:   src.LastTime,
+			Path:       sanitizeUTF8(src.Path),
+			PathHash:   sanitizeUTF8(src.PathHash),
+			ClientOpId: sanitizeUTF8(src.ClientOpID),
+		}
+		return proto.Marshal(pbMsg)
 	case NoteDeleteAck:
-		if src, ok := data.(dto.NoteDeleteAckMessage); ok {
-			pbMsg := &v1.NoteDeleteAckMessage{
-				LastTime: src.LastTime,
-				Path:     src.Path,
-				PathHash: src.PathHash,
-			}
-			return proto.Marshal(pbMsg)
+		src, ok := asValueOrPtr[dto.NoteDeleteAckMessage](data)
+		if !ok {
+			return nil, payloadTypeMismatchErr(action, data)
 		}
+		pbMsg := &v1.NoteDeleteAckMessage{
+			LastTime:   src.LastTime,
+			Path:       sanitizeUTF8(src.Path),
+			PathHash:   sanitizeUTF8(src.PathHash),
+			ClientOpId: sanitizeUTF8(src.ClientOpID),
+		}
+		return proto.Marshal(pbMsg)
 
 	// 2. File responses
-	// "FileSyncUpdate"
 	case FileSyncUpdate:
-		if src, ok := data.(dto.FileSyncModifyMessage); ok {
-			pbMsg := &v1.FileSyncModifyMessage{
-				Path:        src.Path,
-				PathHash:    src.PathHash,
-				ContentHash: src.ContentHash,
-				Size:        src.Size,
-				Ctime:       src.Ctime,
-				Mtime:       src.Mtime,
-				LastTime:    src.UpdatedTimestamp,
-			}
-			return proto.Marshal(pbMsg)
+		src, ok := asValueOrPtr[dto.FileSyncModifyMessage](data)
+		if !ok {
+			return nil, payloadTypeMismatchErr(action, data)
 		}
-	// "FileSyncDelete"
+		pbMsg := &v1.FileSyncModifyMessage{
+			Path:        sanitizeUTF8(src.Path),
+			PathHash:    sanitizeUTF8(src.PathHash),
+			ContentHash: sanitizeUTF8(src.ContentHash),
+			Size:        src.Size,
+			Ctime:       src.Ctime,
+			Mtime:       src.Mtime,
+			LastTime:    src.UpdatedTimestamp,
+		}
+		return proto.Marshal(pbMsg)
 	case FileSyncDelete:
-		if src, ok := data.(dto.FileSyncDeleteMessage); ok {
-			pbMsg := &v1.FileSyncDeleteMessage{
-				Path:     src.Path,
-				PathHash: src.PathHash,
-				Ctime:    src.Ctime,
-				Mtime:    src.Mtime,
-				Size:     src.Size,
-				LastTime: src.UpdatedTimestamp,
-			}
-			return proto.Marshal(pbMsg)
+		src, ok := asValueOrPtr[dto.FileSyncDeleteMessage](data)
+		if !ok {
+			return nil, payloadTypeMismatchErr(action, data)
 		}
-	// "FileSyncRename"
+		pbMsg := &v1.FileSyncDeleteMessage{
+			Path:     sanitizeUTF8(src.Path),
+			PathHash: sanitizeUTF8(src.PathHash),
+			Ctime:    src.Ctime,
+			Mtime:    src.Mtime,
+			Size:     src.Size,
+			LastTime: src.UpdatedTimestamp,
+		}
+		return proto.Marshal(pbMsg)
 	case FileSyncRename:
-		if src, ok := data.(dto.FileSyncRenameMessage); ok {
+		if src, ok := asValueOrPtr[dto.FileSyncRenameMessage](data); ok {
 			pbMsg := &v1.FileSyncRenameMessage{
-				Path:        src.Path,
-				PathHash:    src.PathHash,
-				ContentHash: src.ContentHash,
+				Path:        sanitizeUTF8(src.Path),
+				PathHash:    sanitizeUTF8(src.PathHash),
+				ContentHash: sanitizeUTF8(src.ContentHash),
 				Ctime:       src.Ctime,
 				Mtime:       src.Mtime,
 				Size:        src.Size,
 				LastTime:    src.UpdatedTimestamp,
-				OldPath:     src.OldPath,
-				OldPathHash: src.OldPathHash,
+				OldPath:     sanitizeUTF8(src.OldPath),
+				OldPathHash: sanitizeUTF8(src.OldPathHash),
 			}
 			return proto.Marshal(pbMsg)
-		} else if m, ok := data.(map[string]interface{}); ok {
-			pbMsg := &v1.FileSyncRenameMessage{
-				Path:        formatString(m["path"]),
-				PathHash:    formatString(m["pathHash"]),
-				OldPath:     formatString(m["oldPath"]),
-				OldPathHash: formatString(m["oldPathHash"]),
-			}
-			return proto.Marshal(pbMsg)
-		} else if m, ok := data.(map[string]any); ok {
+		}
+		if m, ok := data.(map[string]any); ok {
 			pbMsg := &v1.FileSyncRenameMessage{
 				Path:        formatString(m["path"]),
 				PathHash:    formatString(m["pathHash"]),
@@ -856,238 +1240,229 @@ func enSendDataPayload(action WebSocketSendAction, data any) ([]byte, error) {
 			}
 			return proto.Marshal(pbMsg)
 		}
-	// "FileSyncMtime"
+		return nil, payloadTypeMismatchErr(action, data)
 	case FileSyncMtime:
-		if src, ok := data.(dto.FileSyncMtimeMessage); ok {
-			pbMsg := &v1.FileSyncMtimeMessage{
-				Path:     src.Path,
-				Ctime:    src.Ctime,
-				Mtime:    src.Mtime,
-				LastTime: src.UpdatedTimestamp,
-			}
-			return proto.Marshal(pbMsg)
+		src, ok := asValueOrPtr[dto.FileSyncMtimeMessage](data)
+		if !ok {
+			return nil, payloadTypeMismatchErr(action, data)
 		}
-	// "FileSyncEnd"
+		pbMsg := &v1.FileSyncMtimeMessage{
+			Path:     sanitizeUTF8(src.Path),
+			Ctime:    src.Ctime,
+			Mtime:    src.Mtime,
+			LastTime: src.UpdatedTimestamp,
+		}
+		return proto.Marshal(pbMsg)
 	case FileSyncEnd:
-		if src, ok := data.(dto.FileSyncEndMessage); ok {
-			pbMsg := &v1.FileSyncEndMessage{
-				LastTime:           src.LastTime,
-				NeedUploadCount:    src.NeedUploadCount,
-				NeedModifyCount:    src.NeedModifyCount,
-				NeedSyncMtimeCount: src.NeedSyncMtimeCount,
-				NeedDeleteCount:    src.NeedDeleteCount,
-			}
-			return proto.Marshal(pbMsg)
+		src, ok := asValueOrPtr[dto.FileSyncEndMessage](data)
+		if !ok {
+			return nil, payloadTypeMismatchErr(action, data)
 		}
-	// "FileUpload"
+		pbMsg := &v1.FileSyncEndMessage{
+			LastTime:           src.LastTime,
+			NeedUploadCount:    src.NeedUploadCount,
+			NeedModifyCount:    src.NeedModifyCount,
+			NeedSyncMtimeCount: src.NeedSyncMtimeCount,
+			NeedDeleteCount:    src.NeedDeleteCount,
+		}
+		return proto.Marshal(pbMsg)
 	case FileUpload:
-		if src, ok := data.(dto.FileSyncUploadMessage); ok {
-			pbMsg := &v1.FileSyncUploadMessage{
-				Path:      src.Path,
-				PathHash:  src.PathHash,
-				SessionId: src.SessionID,
-				ChunkSize: src.ChunkSize,
-			}
-			return proto.Marshal(pbMsg)
+		src, ok := asValueOrPtr[dto.FileSyncUploadMessage](data)
+		if !ok {
+			return nil, payloadTypeMismatchErr(action, data)
 		}
-	// "FileSyncChunkDownload"
+		pbMsg := &v1.FileSyncUploadMessage{
+			Path:      sanitizeUTF8(src.Path),
+			PathHash:  sanitizeUTF8(src.PathHash),
+			SessionId: sanitizeUTF8(src.SessionID),
+			ChunkSize: src.ChunkSize,
+		}
+		return proto.Marshal(pbMsg)
 	case FileSyncChunkDownload:
-		if src, ok := data.(dto.FileSyncDownloadMessage); ok {
-			pbMsg := &v1.FileSyncDownloadMessage{
-				Path:        src.Path,
-				ContentHash: src.ContentHash,
-				Ctime:       src.Ctime,
-				Mtime:       src.Mtime,
-				SessionId:   src.SessionID,
-				ChunkSize:   src.ChunkSize,
-				TotalChunks: src.TotalChunks,
-				Size:        src.Size,
-			}
-			return proto.Marshal(pbMsg)
+		src, ok := asValueOrPtr[dto.FileSyncDownloadMessage](data)
+		if !ok {
+			return nil, payloadTypeMismatchErr(action, data)
 		}
-	// "FileRenameAck"
+		pbMsg := &v1.FileSyncDownloadMessage{
+			Path:        sanitizeUTF8(src.Path),
+			ContentHash: sanitizeUTF8(src.ContentHash),
+			Ctime:       src.Ctime,
+			Mtime:       src.Mtime,
+			SessionId:   sanitizeUTF8(src.SessionID),
+			ChunkSize:   src.ChunkSize,
+			TotalChunks: src.TotalChunks,
+			Size:        src.Size,
+		}
+		return proto.Marshal(pbMsg)
 	case FileRenameAck:
-		if src, ok := data.(dto.FileRenameAckMessage); ok {
-			pbMsg := &v1.FileRenameAckMessage{
-				LastTime: src.LastTime,
-				Path:     src.Path,
-				PathHash: src.PathHash,
-			}
-			return proto.Marshal(pbMsg)
+		src, ok := asValueOrPtr[dto.FileRenameAckMessage](data)
+		if !ok {
+			return nil, payloadTypeMismatchErr(action, data)
 		}
-	// "FileUploadAck"
+		pbMsg := &v1.FileRenameAckMessage{
+			LastTime:   src.LastTime,
+			Path:       sanitizeUTF8(src.Path),
+			PathHash:   sanitizeUTF8(src.PathHash),
+			ClientOpId: sanitizeUTF8(src.ClientOpID),
+		}
+		return proto.Marshal(pbMsg)
 	case FileUploadAck:
-		if src, ok := data.(dto.FileUploadAckMessage); ok {
-			pbMsg := &v1.FileUploadAckMessage{
-				LastTime: src.LastTime,
-				Path:     src.Path,
-				PathHash: src.PathHash,
-			}
-			return proto.Marshal(pbMsg)
+		src, ok := asValueOrPtr[dto.FileUploadAckMessage](data)
+		if !ok {
+			return nil, payloadTypeMismatchErr(action, data)
 		}
-	// "FileDeleteAck"
+		pbMsg := &v1.FileUploadAckMessage{
+			LastTime:   src.LastTime,
+			Path:       sanitizeUTF8(src.Path),
+			PathHash:   sanitizeUTF8(src.PathHash),
+			ClientOpId: sanitizeUTF8(src.ClientOpID),
+		}
+		return proto.Marshal(pbMsg)
 	case FileDeleteAck:
-		if src, ok := data.(dto.FileDeleteAckMessage); ok {
-			pbMsg := &v1.FileDeleteAckMessage{
-				LastTime: src.LastTime,
-				Path:     src.Path,
-				PathHash: src.PathHash,
-			}
-			return proto.Marshal(pbMsg)
+		src, ok := asValueOrPtr[dto.FileDeleteAckMessage](data)
+		if !ok {
+			return nil, payloadTypeMismatchErr(action, data)
 		}
+		pbMsg := &v1.FileDeleteAckMessage{
+			LastTime:   src.LastTime,
+			Path:       sanitizeUTF8(src.Path),
+			PathHash:   sanitizeUTF8(src.PathHash),
+			ClientOpId: sanitizeUTF8(src.ClientOpID),
+		}
+		return proto.Marshal(pbMsg)
 
 	// 3. Setting responses
-	// "SettingSyncModify"
 	case SettingSyncModify:
-		if src, ok := data.(dto.SettingSyncModifyMessage); ok {
-			pbMsg := &v1.SettingSyncModifyMessage{
-				Vault:       src.Vault,
-				Path:        src.Path,
-				PathHash:    src.PathHash,
-				Content:     src.Content,
-				ContentHash: src.ContentHash,
-				Ctime:       src.Ctime,
-				Mtime:       src.Mtime,
-				LastTime:    src.UpdatedTimestamp,
-			}
-			return proto.Marshal(pbMsg)
+		src, ok := asValueOrPtr[dto.SettingSyncModifyMessage](data)
+		if !ok {
+			return nil, payloadTypeMismatchErr(action, data)
 		}
-	// "SettingSyncDelete"
+		pbMsg := &v1.SettingSyncModifyMessage{
+			Vault:       sanitizeUTF8(src.Vault),
+			Path:        sanitizeUTF8(src.Path),
+			PathHash:    sanitizeUTF8(src.PathHash),
+			Content:     sanitizeUTF8(src.Content),
+			ContentHash: sanitizeUTF8(src.ContentHash),
+			Ctime:       src.Ctime,
+			Mtime:       src.Mtime,
+			LastTime:    src.UpdatedTimestamp,
+		}
+		return proto.Marshal(pbMsg)
 	case SettingSyncDelete:
-		if src, ok := data.(dto.SettingSyncDeleteMessage); ok {
-			pbMsg := &v1.SettingSyncDeleteMessage{
-				Path:     src.Path,
-				PathHash: src.PathHash,
-				Ctime:    src.Ctime,
-				Mtime:    src.Mtime,
-				LastTime: src.UpdatedTimestamp,
-			}
-			return proto.Marshal(pbMsg)
+		src, ok := asValueOrPtr[dto.SettingSyncDeleteMessage](data)
+		if !ok {
+			return nil, payloadTypeMismatchErr(action, data)
 		}
-	// "SettingSyncMtime"
+		pbMsg := &v1.SettingSyncDeleteMessage{
+			Path:     sanitizeUTF8(src.Path),
+			PathHash: sanitizeUTF8(src.PathHash),
+			Ctime:    src.Ctime,
+			Mtime:    src.Mtime,
+			LastTime: src.UpdatedTimestamp,
+		}
+		return proto.Marshal(pbMsg)
 	case SettingSyncMtime:
-		if src, ok := data.(dto.SettingSyncMtimeMessage); ok {
-			pbMsg := &v1.SettingSyncMtimeMessage{
-				Path:     src.Path,
-				Ctime:    src.Ctime,
-				Mtime:    src.Mtime,
-				LastTime: src.UpdatedTimestamp,
-			}
-			return proto.Marshal(pbMsg)
+		src, ok := asValueOrPtr[dto.SettingSyncMtimeMessage](data)
+		if !ok {
+			return nil, payloadTypeMismatchErr(action, data)
 		}
-	// "SettingSyncEnd"
+		pbMsg := &v1.SettingSyncMtimeMessage{
+			Path:     sanitizeUTF8(src.Path),
+			Ctime:    src.Ctime,
+			Mtime:    src.Mtime,
+			LastTime: src.UpdatedTimestamp,
+		}
+		return proto.Marshal(pbMsg)
 	case SettingSyncEnd:
-		if src, ok := data.(dto.SettingSyncEndMessage); ok {
-			pbMsg := &v1.SettingSyncEndMessage{
-				LastTime:           src.LastTime,
-				NeedUploadCount:    src.NeedUploadCount,
-				NeedModifyCount:    src.NeedModifyCount,
-				NeedSyncMtimeCount: src.NeedSyncMtimeCount,
-				NeedDeleteCount:    src.NeedDeleteCount,
-			}
-			return proto.Marshal(pbMsg)
+		src, ok := asValueOrPtr[dto.SettingSyncEndMessage](data)
+		if !ok {
+			return nil, payloadTypeMismatchErr(action, data)
 		}
-	// "SettingSyncNeedUpload"
+		pbMsg := &v1.SettingSyncEndMessage{
+			LastTime:           src.LastTime,
+			NeedUploadCount:    src.NeedUploadCount,
+			NeedModifyCount:    src.NeedModifyCount,
+			NeedSyncMtimeCount: src.NeedSyncMtimeCount,
+			NeedDeleteCount:    src.NeedDeleteCount,
+		}
+		return proto.Marshal(pbMsg)
 	case SettingSyncNeedUpload:
-		if src, ok := data.(dto.SettingSyncNeedUploadMessage); ok {
-			pbMsg := &v1.SettingSyncNeedUploadMessage{
-				Path: src.Path,
-			}
-			return proto.Marshal(pbMsg)
+		src, ok := asValueOrPtr[dto.SettingSyncNeedUploadMessage](data)
+		if !ok {
+			return nil, payloadTypeMismatchErr(action, data)
 		}
-	// "SettingSyncClear"
+		pbMsg := &v1.SettingSyncNeedUploadMessage{
+			Path: sanitizeUTF8(src.Path),
+		}
+		return proto.Marshal(pbMsg)
 	case SettingSyncClear:
 		return []byte{}, nil
-	// "SettingModifyAck"
 	case SettingModifyAck:
-		if src, ok := data.(dto.SettingModifyAckMessage); ok {
-			pbMsg := &v1.SettingModifyAckMessage{
-				LastTime: src.LastTime,
-				Path:     src.Path,
-				PathHash: src.PathHash,
-			}
-			return proto.Marshal(pbMsg)
+		src, ok := asValueOrPtr[dto.SettingModifyAckMessage](data)
+		if !ok {
+			return nil, payloadTypeMismatchErr(action, data)
 		}
-	// "SettingDeleteAck"
+		pbMsg := &v1.SettingModifyAckMessage{
+			LastTime:   src.LastTime,
+			Path:       sanitizeUTF8(src.Path),
+			PathHash:   sanitizeUTF8(src.PathHash),
+			ClientOpId: sanitizeUTF8(src.ClientOpID),
+		}
+		return proto.Marshal(pbMsg)
 	case SettingDeleteAck:
-		if src, ok := data.(dto.SettingDeleteAckMessage); ok {
-			pbMsg := &v1.SettingDeleteAckMessage{
-				LastTime: src.LastTime,
-				Path:     src.Path,
-				PathHash: src.PathHash,
-			}
-			return proto.Marshal(pbMsg)
+		src, ok := asValueOrPtr[dto.SettingDeleteAckMessage](data)
+		if !ok {
+			return nil, payloadTypeMismatchErr(action, data)
 		}
-	// "FolderSyncModify"
+		pbMsg := &v1.SettingDeleteAckMessage{
+			LastTime:   src.LastTime,
+			Path:       sanitizeUTF8(src.Path),
+			PathHash:   sanitizeUTF8(src.PathHash),
+			ClientOpId: sanitizeUTF8(src.ClientOpID),
+		}
+		return proto.Marshal(pbMsg)
+
+	// 4. Folder responses
 	case FolderSyncModify:
-		var src dto.FolderSyncModifyMessage
-		var ok bool
-		if src, ok = data.(dto.FolderSyncModifyMessage); !ok {
-			var p *dto.FolderSyncModifyMessage
-			if p, ok = data.(*dto.FolderSyncModifyMessage); ok && p != nil {
-				src = *p
-			}
+		src, ok := asValueOrPtr[dto.FolderSyncModifyMessage](data)
+		if !ok {
+			return nil, payloadTypeMismatchErr(action, data)
 		}
-		if ok {
-			pbMsg := &v1.FolderSyncModifyMessage{
-				Path:     src.Path,
-				PathHash: src.PathHash,
-				Ctime:    src.Ctime,
-				Mtime:    src.Mtime,
-				LastTime: src.UpdatedTimestamp,
-			}
-			return proto.Marshal(pbMsg)
+		pbMsg := &v1.FolderSyncModifyMessage{
+			Path:     sanitizeUTF8(src.Path),
+			PathHash: sanitizeUTF8(src.PathHash),
+			Ctime:    src.Ctime,
+			Mtime:    src.Mtime,
+			LastTime: src.UpdatedTimestamp,
 		}
-	// "FolderSyncDelete"
+		return proto.Marshal(pbMsg)
 	case FolderSyncDelete:
-		var src dto.FolderSyncDeleteMessage
-		var ok bool
-		if src, ok = data.(dto.FolderSyncDeleteMessage); !ok {
-			var p *dto.FolderSyncDeleteMessage
-			if p, ok = data.(*dto.FolderSyncDeleteMessage); ok && p != nil {
-				src = *p
-			}
+		src, ok := asValueOrPtr[dto.FolderSyncDeleteMessage](data)
+		if !ok {
+			return nil, payloadTypeMismatchErr(action, data)
 		}
-		if ok {
-			pbMsg := &v1.FolderSyncDeleteMessage{
-				Path:     src.Path,
-				PathHash: src.PathHash,
-				Ctime:    src.Ctime,
-				Mtime:    src.Mtime,
-				LastTime: src.UpdatedTimestamp,
-			}
-			return proto.Marshal(pbMsg)
+		pbMsg := &v1.FolderSyncDeleteMessage{
+			Path:     sanitizeUTF8(src.Path),
+			PathHash: sanitizeUTF8(src.PathHash),
+			Ctime:    src.Ctime,
+			Mtime:    src.Mtime,
+			LastTime: src.UpdatedTimestamp,
 		}
-	// "FolderSyncRename"
+		return proto.Marshal(pbMsg)
 	case FolderSyncRename:
-		var src dto.FolderSyncRenameMessage
-		var ok bool
-		if src, ok = data.(dto.FolderSyncRenameMessage); !ok {
-			var p *dto.FolderSyncRenameMessage
-			if p, ok = data.(*dto.FolderSyncRenameMessage); ok && p != nil {
-				src = *p
-			}
-		}
-		if ok {
+		if src, ok := asValueOrPtr[dto.FolderSyncRenameMessage](data); ok {
 			pbMsg := &v1.FolderSyncRenameMessage{
-				Path:        src.Path,
-				PathHash:    src.PathHash,
+				Path:        sanitizeUTF8(src.Path),
+				PathHash:    sanitizeUTF8(src.PathHash),
 				Ctime:       src.Ctime,
 				Mtime:       src.Mtime,
-				OldPath:     src.OldPath,
-				OldPathHash: src.OldPathHash,
+				OldPath:     sanitizeUTF8(src.OldPath),
+				OldPathHash: sanitizeUTF8(src.OldPathHash),
 				LastTime:    src.UpdatedTimestamp,
 			}
 			return proto.Marshal(pbMsg)
-		} else if m, ok := data.(map[string]interface{}); ok {
-			pbMsg := &v1.FolderSyncRenameMessage{
-				Path:        formatString(m["path"]),
-				PathHash:    formatString(m["pathHash"]),
-				OldPath:     formatString(m["oldPath"]),
-				OldPathHash: formatString(m["oldPathHash"]),
-			}
-			return proto.Marshal(pbMsg)
-		} else if m, ok := data.(map[string]any); ok {
+		}
+		if m, ok := data.(map[string]any); ok {
 			pbMsg := &v1.FolderSyncRenameMessage{
 				Path:        formatString(m["path"]),
 				PathHash:    formatString(m["pathHash"]),
@@ -1096,82 +1471,82 @@ func enSendDataPayload(action WebSocketSendAction, data any) ([]byte, error) {
 			}
 			return proto.Marshal(pbMsg)
 		}
-	// "FolderSyncEnd"
+		return nil, payloadTypeMismatchErr(action, data)
 	case FolderSyncEnd:
-		var src dto.FolderSyncEndMessage
-		var ok bool
-		if src, ok = data.(dto.FolderSyncEndMessage); !ok {
-			var p *dto.FolderSyncEndMessage
-			if p, ok = data.(*dto.FolderSyncEndMessage); ok && p != nil {
-				src = *p
-			}
+		src, ok := asValueOrPtr[dto.FolderSyncEndMessage](data)
+		if !ok {
+			return nil, payloadTypeMismatchErr(action, data)
 		}
-		if ok {
-			pbMsg := &v1.FolderSyncEndMessage{
-				LastTime:        src.LastTime,
-				NeedModifyCount: src.NeedModifyCount,
-				NeedDeleteCount: src.NeedDeleteCount,
-			}
-			return proto.Marshal(pbMsg)
+		pbMsg := &v1.FolderSyncEndMessage{
+			LastTime:        src.LastTime,
+			NeedModifyCount: src.NeedModifyCount,
+			NeedDeleteCount: src.NeedDeleteCount,
 		}
-	// "FolderModifyAck"
+		return proto.Marshal(pbMsg)
 	case FolderModifyAck:
-		var src dto.FolderModifyAckMessage
-		var ok bool
-		if src, ok = data.(dto.FolderModifyAckMessage); !ok {
-			var p *dto.FolderModifyAckMessage
-			if p, ok = data.(*dto.FolderModifyAckMessage); ok && p != nil {
-				src = *p
-			}
+		src, ok := asValueOrPtr[dto.FolderModifyAckMessage](data)
+		if !ok {
+			return nil, payloadTypeMismatchErr(action, data)
 		}
-		if ok {
-			pbMsg := &v1.FolderModifyAckMessage{
-				LastTime: src.LastTime,
-				Path:     src.Path,
-				PathHash: src.PathHash,
-			}
-			return proto.Marshal(pbMsg)
+		pbMsg := &v1.FolderModifyAckMessage{
+			LastTime:   src.LastTime,
+			Path:       sanitizeUTF8(src.Path),
+			PathHash:   sanitizeUTF8(src.PathHash),
+			ClientOpId: sanitizeUTF8(src.ClientOpID),
 		}
-	// "FolderDeleteAck"
+		return proto.Marshal(pbMsg)
 	case FolderDeleteAck:
-		var src dto.FolderDeleteAckMessage
-		var ok bool
-		if src, ok = data.(dto.FolderDeleteAckMessage); !ok {
-			var p *dto.FolderDeleteAckMessage
-			if p, ok = data.(*dto.FolderDeleteAckMessage); ok && p != nil {
-				src = *p
-			}
+		src, ok := asValueOrPtr[dto.FolderDeleteAckMessage](data)
+		if !ok {
+			return nil, payloadTypeMismatchErr(action, data)
 		}
-		if ok {
-			pbMsg := &v1.FolderDeleteAckMessage{
-				LastTime: src.LastTime,
-				Path:     src.Path,
-				PathHash: src.PathHash,
-			}
-			return proto.Marshal(pbMsg)
+		pbMsg := &v1.FolderDeleteAckMessage{
+			LastTime:   src.LastTime,
+			Path:       sanitizeUTF8(src.Path),
+			PathHash:   sanitizeUTF8(src.PathHash),
+			ClientOpId: sanitizeUTF8(src.ClientOpID),
 		}
-	// "FolderRenameAck"
+		return proto.Marshal(pbMsg)
 	case FolderRenameAck:
-		var src dto.FolderRenameAckMessage
-		var ok bool
-		if src, ok = data.(dto.FolderRenameAckMessage); !ok {
-			var p *dto.FolderRenameAckMessage
-			if p, ok = data.(*dto.FolderRenameAckMessage); ok && p != nil {
-				src = *p
-			}
+		src, ok := asValueOrPtr[dto.FolderRenameAckMessage](data)
+		if !ok {
+			return nil, payloadTypeMismatchErr(action, data)
 		}
-		if ok {
-			pbMsg := &v1.FolderRenameAckMessage{
-				LastTime: src.LastTime,
-				Path:     src.Path,
-				PathHash: src.PathHash,
-			}
-			return proto.Marshal(pbMsg)
+		pbMsg := &v1.FolderRenameAckMessage{
+			LastTime:   src.LastTime,
+			Path:       sanitizeUTF8(src.Path),
+			PathHash:   sanitizeUTF8(src.PathHash),
+			ClientOpId: sanitizeUTF8(src.ClientOpID),
 		}
-	}
+		return proto.Marshal(pbMsg)
 
-	// For unhandled message types, fallback to JSON encoding
-	return json.Marshal(data)
+	// Actions without dedicated protobuf schemas (e.g. *SyncBatchAck, receive-action validation errors)
+	// serialize data as JSON inside WSResponse.data.
+	default:
+		return json.Marshal(data)
+	}
+}
+
+func asValueOrPtr[T any](data any) (T, bool) {
+	if v, ok := data.(T); ok {
+		return v, true
+	}
+	if p, ok := data.(*T); ok && p != nil {
+		return *p, true
+	}
+	var zero T
+	return zero, false
+}
+
+func payloadTypeMismatchErr(action WebSocketSendAction, data any) error {
+	return fmt.Errorf("protobuf payload type mismatch for action %s: got %T", action, data)
+}
+
+func sanitizeUTF8(s string) string {
+	if utf8.ValidString(s) {
+		return s
+	}
+	return strings.ToValidUTF8(s, "\uFFFD")
 }
 
 func formatString(v any) string {
@@ -1179,7 +1554,59 @@ func formatString(v any) string {
 		return ""
 	}
 	if str, ok := v.(string); ok {
-		return str
+		return sanitizeUTF8(str)
 	}
-	return fmt.Sprintf("%v", v)
+	return sanitizeUTF8(fmt.Sprintf("%v", v))
+}
+
+func extractPathFromData(data any) string {
+	switch d := data.(type) {
+	case dto.NoteSyncModifyMessage:
+		return d.Path
+	case *dto.NoteSyncModifyMessage:
+		if d != nil {
+			return d.Path
+		}
+	case dto.NoteSyncDeleteMessage:
+		return d.Path
+	case *dto.NoteSyncDeleteMessage:
+		if d != nil {
+			return d.Path
+		}
+	case dto.NoteSyncRenameMessage:
+		return d.Path
+	case *dto.NoteSyncRenameMessage:
+		if d != nil {
+			return d.Path
+		}
+	case dto.FileSyncModifyMessage:
+		return d.Path
+	case *dto.FileSyncModifyMessage:
+		if d != nil {
+			return d.Path
+		}
+	case dto.FileSyncDeleteMessage:
+		return d.Path
+	case *dto.FileSyncDeleteMessage:
+		if d != nil {
+			return d.Path
+		}
+	case dto.SettingSyncModifyMessage:
+		return d.Path
+	case *dto.SettingSyncModifyMessage:
+		if d != nil {
+			return d.Path
+		}
+	case dto.FolderSyncModifyMessage:
+		return d.Path
+	case *dto.FolderSyncModifyMessage:
+		if d != nil {
+			return d.Path
+		}
+	case map[string]any:
+		return formatString(d["path"])
+	case map[string]string:
+		return sanitizeUTF8(d["path"])
+	}
+	return ""
 }

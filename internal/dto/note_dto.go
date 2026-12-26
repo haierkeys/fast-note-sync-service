@@ -14,26 +14,28 @@ type NoteUpdateCheckRequest struct {
 	Path        string `json:"path" form:"path" binding:"required" example:"ReadMe.md"`       // Note path // 笔记路径
 	PathHash    string `json:"pathHash" form:"pathHash" binding:"required" example:"hash123"` // Path hash // 路径哈希
 	ContentHash string `json:"contentHash" form:"contentHash" binding:"" example:"chash456"`  // Content hash // 内容哈希
-	Ctime       int64  `json:"ctime" form:"ctime" binding:"required" example:"1700000000"`    // Creation timestamp // 创建时间戳
-	Mtime       int64  `json:"mtime" form:"mtime" binding:"required" example:"1700000000"`    // Modification timestamp // 修改时间戳
+	Ctime       int64  `json:"ctime" form:"ctime" binding:"required" example:"1700000000000"` // Creation timestamp in milliseconds // 创建时间戳（毫秒）
+	Mtime       int64  `json:"mtime" form:"mtime" binding:"required" example:"1700000000000"` // Modification timestamp in milliseconds // 修改时间戳（毫秒）
 }
 
 // NoteModifyOrCreateRequest Request parameters for creating or modifying a note
 // 用于创建或修改笔记的请求参数
 type NoteModifyOrCreateRequest struct {
-	ClientOpID string `json:"clientOpId,omitempty"` // Opaque upload ID / 上传关联 ID
-	Vault           string `json:"vault" form:"vault" binding:"required" example:"MyVault"`      // Vault name // 保险库名称
-	Path            string `json:"path" form:"path" binding:"required" example:"ReadMe.md"`      // Note path // 笔记路径
-	PathHash        string `json:"pathHash" form:"pathHash" example:"hash123"`                   // Path hash // 路径哈希
-	BaseHash        string `json:"baseHash" form:"baseHash" binding:"" example:"bhash789"`       // Base hash for sync // 同步基准哈希
-	BaseHashMissing bool   `json:"baseHashMissing" form:"baseHashMissing" example:"false"`       // Marks if baseHash is unavailable // 标记基准哈希是否缺失
-	Content         string `json:"content" form:"content" binding:"" example:"# Hello World"`    // Note content // 笔记内容
-	ContentHash     string `json:"contentHash" form:"contentHash" binding:"" example:"chash012"` // Content hash // 内容哈希
-	Ctime           int64  `json:"ctime" form:"ctime" example:"1700000000"`                      // Creation timestamp // 创建时间戳
-	Mtime           int64  `json:"mtime" form:"mtime" example:"1700000000"`                      // Modification timestamp // 修改时间戳
-	CreateOnly      bool   `json:"createOnly" form:"createOnly" example:"false"`                 // If true, fail if note already exists // 如果为 true，笔记已存在则失败
+	Vault              string `json:"vault" form:"vault" binding:"required" example:"MyVault"`      // Vault name // 保险库名称
+	Path               string `json:"path" form:"path" binding:"required" example:"ReadMe.md"`      // Note path // 笔记路径
+	PathHash           string `json:"pathHash" form:"pathHash" example:"hash123"`                   // Path hash // 路径哈希
+	BaseHash           string `json:"baseHash" form:"baseHash" binding:"" example:"bhash789"`       // Base hash for sync // 同步基准哈希
+	BaseHashMissing    bool   `json:"baseHashMissing" form:"baseHashMissing" example:"false"`       // Marks if baseHash is unavailable // 标记基准哈希是否缺失
+	Content            string `json:"content" form:"content" binding:"" example:"# Hello World"`    // Note content // 笔记内容
+	ContentHash        string `json:"contentHash" form:"contentHash" binding:"" example:"chash012"` // Content hash // 内容哈希
+	Ctime              int64  `json:"ctime" form:"ctime" example:"1700000000000"`                   // Creation timestamp in milliseconds // 创建时间戳（毫秒）
+	Mtime              int64  `json:"mtime" form:"mtime" example:"1700000000000"`                   // Modification timestamp in milliseconds // 修改时间戳（毫秒）
+	CreateOnly         bool   `json:"createOnly" form:"createOnly" example:"false"`                 // If true, fail if note already exists // 如果为 true，笔记已存在则失败
 	Context            string `json:"context" form:"context" example:"ctx123"`                      // Context // 同步上下文
 	IsConflictResolved bool   `json:"isConflictResolved" form:"isConflictResolved" example:"false"` // Marks if conflict is resolved manually // 标记是否为手动解决冲突
+	// ClientOpID opaque client operation identifier echoed back in matching ACK; optional
+	// ClientOpID 客户端操作 ID，在对应 ACK 中原样回显；可选字段
+	ClientOpID string `json:"clientOpId,omitempty"`
 }
 
 // ContentModifyRequest Request parameters for modifying content only
@@ -44,8 +46,8 @@ type ContentModifyRequest struct {
 	PathHash    string `json:"pathHash" form:"pathHash" binding:"required" example:"hash123"`        // Path hash // 路径哈希
 	Content     string `json:"content" form:"content" binding:"required" example:"Updated content"`  // Note content // 笔记内容
 	ContentHash string `json:"contentHash" form:"contentHash" binding:"required" example:"chash456"` // Content hash // 内容哈希
-	Ctime       int64  `json:"ctime" form:"ctime" binding:"required" example:"1700000000"`           // Creation timestamp // 创建时间戳
-	Mtime       int64  `json:"mtime" form:"mtime" binding:"required" example:"1700000000"`           // Modification timestamp // 修改时间戳
+	Ctime       int64  `json:"ctime" form:"ctime" binding:"required" example:"1700000000000"`        // Creation timestamp in milliseconds // 创建时间戳（毫秒）
+	Mtime       int64  `json:"mtime" form:"mtime" binding:"required" example:"1700000000000"`        // Modification timestamp in milliseconds // 修改时间戳（毫秒）
 }
 
 // NoteDeleteRequest Parameters required for deleting a note
@@ -55,6 +57,11 @@ type NoteDeleteRequest struct {
 	Path     string `json:"path" form:"path" binding:"required" example:"ReadMe.md"` // Note path // 笔记路径
 	PathHash string `json:"pathHash" form:"pathHash" example:"hash123"`              // Path hash // 路径哈希
 	Context  string `json:"context" form:"context" example:"ctx123"`                 // Context // 同步上下文
+	// Validated HTTP mirror precondition. Never bind this from the request body.
+	MirrorTarget *NoteDTO `json:"-" form:"-" swaggerignore:"true"`
+	// ClientOpID opaque client operation identifier echoed back in matching ACK; optional
+	// ClientOpID 客户端操作 ID，在对应 ACK 中原样回显；可选字段
+	ClientOpID string `json:"clientOpId,omitempty"`
 }
 
 // NoteRestoreRequest parameters for restoring a note
@@ -138,8 +145,8 @@ type NoteSyncCheckRequest struct {
 	Path        string `json:"path" form:"path" example:"ReadMe.md"`                          // Note path // 笔记路径
 	PathHash    string `json:"pathHash" form:"pathHash" binding:"required" example:"hash123"` // Path hash // 路径哈希
 	ContentHash string `json:"contentHash" form:"contentHash" binding:"" example:"chash456"`  // Content hash // 内容哈希
-	Mtime       int64  `json:"mtime" form:"mtime" binding:"required" example:"1700000000"`    // Modification timestamp // 修改时间戳
-	Ctime       int64  `json:"ctime" form:"ctime" example:"1700000000"`                       // Creation timestamp // 创建时间戳
+	Mtime       int64  `json:"mtime" form:"mtime" binding:"required" example:"1700000000000"` // Modification timestamp in milliseconds // 修改时间戳（毫秒）
+	Ctime       int64  `json:"ctime" form:"ctime" example:"1700000000000"`                    // Creation timestamp in milliseconds // 创建时间戳（毫秒）
 }
 
 // NoteSyncDelNote parameters for deleting a note during sync
@@ -152,21 +159,22 @@ type NoteSyncDelNote struct {
 // NoteSyncRequest Synchronization request body
 // NoteSyncRequest 同步请求主体
 type NoteSyncRequest struct {
-	Context      string                 `json:"context" form:"context" example:"task123"`                // Context // 上下文
-	Vault        string                 `json:"vault" form:"vault" binding:"required" example:"MyVault"` // Vault name // 保险库名称
-	LastTime     int64                  `json:"lastTime" form:"lastTime" example:"1700000000"`           // Last sync time // 最后同步时间
-	BatchIndex   int                    `json:"batchIndex" form:"batchIndex" example:"0"`               // Current batch index (0-based) // 当前批次索引（0 起）
-	TotalBatches int                    `json:"totalBatches" form:"totalBatches" example:"1"`           // Total batch count // 总批次数
-	Notes        []NoteSyncCheckRequest `json:"notes" form:"notes"`                                      // Notes to check // 待检查笔记列表
-	DelNotes     []NoteSyncDelNote      `json:"delNotes" form:"delNotes"`                                // Notes to delete // 待删除笔记列表
-	MissingNotes []NoteSyncDelNote      `json:"missingNotes" form:"missingNotes"`                        // Missing notes // 缺失笔记列表
+	Direction    string                 `json:"direction,omitempty" form:"direction" binding:"omitempty,oneof=pull push"` // Empty preserves bidirectional sync.
+	Context      string                 `json:"context" form:"context" example:"task123"`                                 // Context // 上下文
+	Vault        string                 `json:"vault" form:"vault" binding:"required" example:"MyVault"`                  // Vault name // 保险库名称
+	LastTime     int64                  `json:"lastTime" form:"lastTime" example:"1700000000000"`                         // Last sync time in milliseconds // 最后同步时间（毫秒）
+	BatchIndex   int                    `json:"batchIndex" form:"batchIndex" example:"0"`                                 // Current batch index (0-based) // 当前批次索引（0 起）
+	TotalBatches int                    `json:"totalBatches" form:"totalBatches" example:"1"`                             // Total batch count // 总批次数
+	Notes        []NoteSyncCheckRequest `json:"notes" form:"notes"`                                                       // Notes to check // 待检查笔记列表
+	DelNotes     []NoteSyncDelNote      `json:"delNotes" form:"delNotes"`                                                 // Notes to delete // 待删除笔记列表
+	MissingNotes []NoteSyncDelNote      `json:"missingNotes" form:"missingNotes"`                                         // Missing notes // 缺失笔记列表
 }
 
 // ModifyMtimeFilesRequest Request for querying modified files by mtime
 // ModifyMtimeFilesRequest 用于按 mtime 查询修改文件
 type ModifyMtimeFilesRequest struct {
 	Vault string `json:"vault" form:"vault" binding:"required" example:"MyVault"` // Vault name // 保险库名称
-	Mtime int64  `json:"mtime" form:"mtime" example:"1700000000"`                 // Threshold modification timestamp // 修改时间戳阈值
+	Mtime int64  `json:"mtime" form:"mtime" example:"1700000000000"`              // Threshold modification timestamp in milliseconds // 修改时间戳阈值（毫秒）
 }
 
 // NoteGetRequest Request parameters for retrieving a single note
@@ -187,6 +195,9 @@ type NoteRenameRequest struct {
 	OldPath     string `json:"oldPath" form:"oldPath" binding:"required" example:"OldName.md"` // Old path // 旧路径
 	OldPathHash string `json:"oldPathHash" form:"oldPathHash" example:"ohash456"`              // Old path hash // 旧路径哈希
 	Context     string `json:"context" form:"context" example:"ctx123"`                        // Context // 同步上下文
+	// ClientOpID opaque client operation identifier echoed back in matching ACK; optional
+	// ClientOpID 客户端操作 ID，在对应 ACK 中原样回显；可选字段
+	ClientOpID string `json:"clientOpId,omitempty"`
 }
 
 // NoteListRequest Pagination parameters for retrieving the note list
@@ -223,15 +234,15 @@ type NoteHistoryRestoreRequest struct {
 // NoteDTO Note data transfer object
 // NoteDTO 笔记数据传输对象
 type NoteDTO struct {
-	ID               int64      `json:"id" form:"id"`                    // Note ID // 笔记 ID
+	ID               int64      `json:"id" form:"id"`                   // Note ID // 笔记 ID
 	Action           string     `json:"-" form:"action"`                // Action // 动作
 	Path             string     `json:"path" form:"path"`               // Note path // 笔记路径
 	PathHash         string     `json:"pathHash" form:"pathHash"`       // Path hash // 路径哈希
 	Content          string     `json:"content" form:"content"`         // Note content // 笔记内容
 	ContentHash      string     `json:"contentHash" form:"contentHash"` // Content hash // 内容哈希
 	Version          int64      `json:"version" form:"version"`         // Version number // 版本号
-	Ctime            int64      `json:"ctime" form:"ctime"`             // Creation timestamp // 创建时间戳
-	Mtime            int64      `json:"mtime" form:"mtime"`             // Modification timestamp // 修改时间戳
+	Ctime            int64      `json:"ctime" form:"ctime"`             // Creation timestamp in milliseconds // 创建时间戳（毫秒）
+	Mtime            int64      `json:"mtime" form:"mtime"`             // Modification timestamp in milliseconds // 修改时间戳（毫秒）
 	Size             int64      `json:"size" form:"size"`               // Note size // 笔记大小
 	ClientName       string     `json:"clientName"`                     // Client name // 客户端名称
 	ClientType       string     `json:"clientType"`                     // Client type // 客户端类型
@@ -244,13 +255,13 @@ type NoteDTO struct {
 // NoteNoContentDTO Note DTO without content
 // NoteNoContentDTO 不包含内容的笔记 DTO
 type NoteNoContentDTO struct {
-	ID               int64      `json:"id" form:"id"`                      // Note ID // 笔记 ID
+	ID               int64      `json:"id" form:"id"`                     // Note ID // 笔记 ID
 	Action           string     `json:"-" form:"action"`                  // Action // 动作
 	Path             string     `json:"path" form:"path"`                 // Note path // 笔记路径
 	PathHash         string     `json:"pathHash" form:"pathHash"`         // Path hash // 路径哈希
 	Version          int64      `json:"version" form:"version"`           // Version number // 版本号
-	Ctime            int64      `json:"ctime" form:"ctime"`               // Creation timestamp // 创建时间戳
-	Mtime            int64      `json:"mtime" form:"mtime"`               // Modification timestamp // 修改时间戳
+	Ctime            int64      `json:"ctime" form:"ctime"`               // Creation timestamp in milliseconds // 创建时间戳（毫秒）
+	Mtime            int64      `json:"mtime" form:"mtime"`               // Modification timestamp in milliseconds // 修改时间戳（毫秒）
 	Size             int64      `json:"size" form:"size"`                 // Note size // 笔记大小
 	ClientName       string     `json:"clientName"`                       // Client name // 客户端名称
 	ClientType       string     `json:"clientType"`                       // Client type // 客户端类型
@@ -286,8 +297,8 @@ type NoteWithFileLinksResponse struct {
 	ContentHash      string            `json:"contentHash"` // Content hash // 内容哈希
 	FileLinks        map[string]string `json:"fileLinks"`   // Map of file link to actual path // 文件链接到实际路径的映射
 	Version          int64             `json:"version"`     // Version number // 版本号
-	Ctime            int64             `json:"ctime"`       // Creation timestamp // 创建时间戳
-	Mtime            int64             `json:"mtime"`       // Modification timestamp // 修改时间戳
+	Ctime            int64             `json:"ctime"`       // Creation timestamp in milliseconds // 创建时间戳（毫秒）
+	Mtime            int64             `json:"mtime"`       // Modification timestamp in milliseconds // 修改时间戳（毫秒）
 	UpdatedTimestamp int64             `json:"lastTime"`    // Record update timestamp // 记录更新时间戳
 	UpdatedAt        interface{}       `json:"updatedAt"`   // Updated at time // 更新时间
 	CreatedAt        interface{}       `json:"createdAt"`   // Created at time // 创建时间
@@ -300,7 +311,7 @@ type NoteHistoryDTO struct {
 	NoteID        int64                 `json:"noteId" form:"noteId"`               // Associated note ID // 笔记 ID
 	VaultID       int64                 `json:"vaultId" form:"vaultId"`             // Associated vault ID // 保险库 ID
 	Path          string                `json:"path" form:"path"`                   // Note path at that time // 当时的笔记路径
-	Diffs         []diffmatchpatch.Diff `json:"diffs" swaggertype:"array,object"`    // Text differences // 文本差异内容
+	Diffs         []diffmatchpatch.Diff `json:"diffs" swaggertype:"array,object"`   // Text differences // 文本差异内容
 	Content       string                `json:"content" form:"content"`             // Full historical content // 完整历史内容
 	ContentHash   string                `json:"contentHash" form:"contentHash"`     // Content hash // 内容哈希
 	ClientName    string                `json:"clientName" form:"clientName"`       // Client that made changes // 产生变更的客户端

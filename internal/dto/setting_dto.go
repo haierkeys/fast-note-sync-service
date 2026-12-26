@@ -26,6 +26,9 @@ type SettingModifyOrCreateRequest struct {
 	Ctime       int64  `json:"ctime" form:"ctime" example:"1700000000"`                  // Creation timestamp // 创建时间戳
 	Mtime       int64  `json:"mtime" form:"mtime" example:"1700000000"`                  // Modification timestamp // 修改时间戳
 	Context     string `json:"context" form:"context" example:"ctx123"`                  // Context // 同步上下文
+	// ClientOpID opaque client operation identifier echoed back in matching ACK; optional
+	// ClientOpID 客户端操作 ID，在对应 ACK 中原样回显；可选字段
+	ClientOpID string `json:"clientOpId,omitempty"`
 }
 
 // SettingDeleteRequest Parameters for deleting settings
@@ -35,6 +38,9 @@ type SettingDeleteRequest struct {
 	Path     string `json:"path" form:"path" binding:"required" example:"User/Theme"` // Setting path // 配置路径
 	PathHash string `json:"pathHash" form:"pathHash" example:"hash123"`               // Path hash // 路径哈希
 	Context  string `json:"context" form:"context" example:"ctx123"`                  // Context // 同步上下文
+	// ClientOpID opaque client operation identifier echoed back in matching ACK; optional
+	// ClientOpID 客户端操作 ID，在对应 ACK 中原样回显；可选字段
+	ClientOpID string `json:"clientOpId,omitempty"`
 }
 
 // SettingClearRequest Parameters for clearing settings
