@@ -124,6 +124,12 @@ func writeFileAtomic(dir, targetPath, tempPattern string, data []byte, syncFile 
 	return os.Rename(tmpName, targetPath)
 }
 
+func (j *syncJournal) existingVaultState(key [32]byte) *vaultJournalState {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	return j.vaults[key]
+}
+
 func (j *syncJournal) vaultState(key [32]byte) *vaultJournalState {
 	j.mu.Lock()
 	defer j.mu.Unlock()
@@ -218,7 +224,21 @@ func (j *syncJournal) saveHistory(key [32]byte, seq uint64, history []syncRevisi
 
 func (j *syncJournal) head(uid, vault string, advance bool, changes ...syncRevision) (syncHead, error) {
 	key := sha256.Sum256([]byte(uid + "\x00" + vault))
-	st := j.vaultState(key)
+	var st *vaultJournalState
+	if advance {
+		st = j.vaultState(key)
+	} else {
+		st = j.existingVaultState(key)
+		if st == nil {
+			if _, err := os.Stat(j.seqPath(key)); err != nil {
+				if os.IsNotExist(err) {
+					return syncHead{Epoch: j.epoch, Seq: 0}, nil
+				}
+				return syncHead{}, err
+			}
+			st = j.vaultState(key)
+		}
+	}
 	st.mu.Lock()
 	defer st.mu.Unlock()
 	if err := j.loadLocked(key, st); err != nil {
@@ -263,28 +283,47 @@ type pendingReceipt struct {
 	until              time.Time
 }
 
+const maxWatchedVaultsPerConn = 64
+
 type receiptBook struct {
 	mu              sync.Mutex
 	uid, vault      string
 	receiptsEnabled bool
 	pending         map[string]pendingReceipt
+	watchedVaults   map[string]struct{}
 }
 
 func (b *receiptBook) watch(uid, vault string) {
 	b.watchWithReceipts(uid, vault, true)
 }
 
-func (b *receiptBook) watchWithReceipts(uid, vault string, enableReceipts bool) {
+func (b *receiptBook) watchWithReceipts(uid, vault string, enableReceipts bool) bool {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if b.uid != uid || b.vault != vault {
-		b.uid, b.vault = uid, vault
+	if b.uid != uid {
+		b.uid = uid
+		b.vault = ""
+		b.pending = make(map[string]pendingReceipt)
+		b.watchedVaults = nil
+	}
+	if b.watchedVaults == nil {
+		b.watchedVaults = make(map[string]struct{})
+	}
+	if _, seen := b.watchedVaults[vault]; !seen {
+		if len(b.watchedVaults) >= maxWatchedVaultsPerConn {
+			return false
+		}
+		b.watchedVaults[vault] = struct{}{}
+	}
+	if b.vault != vault {
+		b.vault = vault
 		b.pending = make(map[string]pendingReceipt)
 	}
 	b.receiptsEnabled = enableReceipts
 	if !enableReceipts && len(b.pending) > 0 {
 		b.pending = make(map[string]pendingReceipt)
 	}
+	return true
 }
 
 func (b *receiptBook) watching(uid, vault string) bool {
@@ -339,7 +378,20 @@ func (b *receiptBook) consume(uid, vault, token string, now time.Time) (pendingR
 // falls back safely to inventory. Never acknowledge a partial prefix.
 func (j *syncJournal) replay(uid, vault, epoch string, after uint64) (syncHead, error) {
 	key := sha256.Sum256([]byte(uid + "\x00" + vault))
-	st := j.vaultState(key)
+	st := j.existingVaultState(key)
+	if st == nil {
+		if _, err := os.Stat(j.seqPath(key)); err != nil {
+			if os.IsNotExist(err) {
+				h := syncHead{Epoch: j.epoch, Seq: 0}
+				if epoch != h.Epoch || after > 0 {
+					h.Inventory = true
+				}
+				return h, nil
+			}
+			return syncHead{}, err
+		}
+		st = j.vaultState(key)
+	}
 	st.mu.Lock()
 	defer st.mu.Unlock()
 	if err := j.loadLocked(key, st); err != nil {

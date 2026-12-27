@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -338,4 +339,132 @@ func TestWebsocketProgress_ProtobufSafeReceipts(t *testing.T) {
 	case <-time.After(3 * time.Second):
 		t.Fatal("timed out waiting for large NoteSyncModify on JSON client")
 	}
+}
+
+func TestWebsocketProgress_SyncWatchVaultValidationAndBound(t *testing.T) {
+	t.Setenv("FNS_SYNC_JOURNAL_DIR", t.TempDir())
+
+	appStub := &stubAppContainer{secretKey: "ws-vault-validation-secret"}
+	tm := NewTokenManager(TokenConfig{SecretKey: appStub.secretKey})
+
+	wss := NewWebsocketServer(WSConfig{
+		GWSOption:    gws.ServerOption{ParallelEnabled: true},
+		PingInterval: 25,
+		PingWait:     60,
+		WriteTimeout: 5 * time.Second,
+	}, appStub)
+	wss.UseUserVerify(func(c *WebsocketClient, uid int64) (*UserSelectEntity, error) {
+		return &UserSelectEntity{UID: uid, Nickname: "carol"}, nil
+	})
+	// Unrestricted vaults ("") with full permissions.
+	wss.UseTokenVerify(func(ctx context.Context, uid, tokenID int64, nonce, reqClientType, reqClientName, reqClientVersion, reqUserAgent, reqIP string) (string, string, error) {
+		return "p:ws c:* f:note_rw,file_rw,config_rw", "", nil
+	})
+
+	srv, wsURL := startTestWSServer(t, wss)
+	defer srv.Close()
+	defer func() {
+		wss.CloseAllConnections()
+		wss.WaitAllClosed(3 * time.Second)
+	}()
+
+	tok, err := tm.Generate(300, "carol", "127.0.0.1", 1, "v1")
+	require.NoError(t, err)
+	conn, h, _ := dialAuthWSClient(t, wsURL, "", tok)
+
+	// 1. Invalid vault names must be rejected cleanly without dropping the connection or touching syncJournal.vaults.
+	invalidVaults := []string{
+		"",
+		"   ",
+		".",
+		"..",
+		"../escape",
+		"a/b",
+		`a\b`,
+		"vault\x00",
+	}
+	for _, invalid := range invalidVaults {
+		payload, err := json.Marshal(map[string]any{
+			"vault":    invalid,
+			"window":   true,
+			"sequence": true,
+		})
+		require.NoError(t, err)
+		require.NoError(t, conn.WriteMessage(gws.OpcodeText, append([]byte("SyncWatch|"), payload...)))
+	}
+	select {
+	case msg := <-h.textCh:
+		t.Fatalf("unexpected message for invalid vault names: %s", msg)
+	case <-time.After(150 * time.Millisecond):
+	}
+
+	// 2. Valid Unicode, space, and hyphen vault names must succeed on the same connection.
+	validSpecial := []string{"工作笔记 2026", "my-vault"}
+	for _, v := range validSpecial {
+		payload, err := json.Marshal(map[string]any{
+			"vault":    v,
+			"window":   true,
+			"sequence": true,
+		})
+		require.NoError(t, err)
+		require.NoError(t, conn.WriteMessage(gws.OpcodeText, append([]byte("SyncWatch|"), payload...)))
+		select {
+		case raw := <-h.textCh:
+			require.True(t, strings.HasPrefix(raw, "SyncHead|"), "expected SyncHead for %q, got %q", v, raw)
+			require.Contains(t, raw, v)
+		case <-time.After(3 * time.Second):
+			t.Fatalf("timed out waiting for SyncHead on valid vault %q", v)
+		}
+	}
+
+	// 3. Fill remaining distinct watched vaults up to maxWatchedVaultsPerConn.
+	for i := len(validSpecial); i < maxWatchedVaultsPerConn; i++ {
+		v := fmt.Sprintf("vault-%03d", i)
+		payload, err := json.Marshal(map[string]any{
+			"vault":    v,
+			"sequence": true,
+		})
+		require.NoError(t, err)
+		require.NoError(t, conn.WriteMessage(gws.OpcodeText, append([]byte("SyncWatch|"), payload...)))
+		select {
+		case raw := <-h.textCh:
+			require.True(t, strings.HasPrefix(raw, "SyncHead|"), "expected SyncHead for %q, got %q", v, raw)
+		case <-time.After(3 * time.Second):
+			t.Fatalf("timed out waiting for SyncHead on vault %q", v)
+		}
+	}
+
+	// 4. Exceeding maxWatchedVaultsPerConn with a new distinct vault must be cleanly ignored (no SyncHead, connection stays open).
+	overflowPayload, err := json.Marshal(map[string]any{
+		"vault":    "vault-overflow",
+		"sequence": true,
+	})
+	require.NoError(t, err)
+	require.NoError(t, conn.WriteMessage(gws.OpcodeText, append([]byte("SyncWatch|"), overflowPayload...)))
+	select {
+	case msg := <-h.textCh:
+		t.Fatalf("unexpected SyncHead beyond maxWatchedVaultsPerConn: %s", msg)
+	case <-time.After(150 * time.Millisecond):
+	}
+
+	// 5. Re-watching an already-watched vault must still succeed without dropping the connection.
+	rewatchPayload, err := json.Marshal(map[string]any{
+		"vault":    "工作笔记 2026",
+		"sequence": true,
+	})
+	require.NoError(t, err)
+	require.NoError(t, conn.WriteMessage(gws.OpcodeText, append([]byte("SyncWatch|"), rewatchPayload...)))
+	select {
+	case raw := <-h.textCh:
+		require.True(t, strings.HasPrefix(raw, "SyncHead|"), "expected SyncHead on re-watch, got %q", raw)
+		require.Contains(t, raw, "工作笔记 2026")
+	case <-time.After(3 * time.Second):
+		t.Fatal("timed out waiting for SyncHead on re-watch")
+	}
+
+	// 6. Read-only SyncWatch on untouched vaults must not grow syncJournal.vaults in memory.
+	wss.journal.mu.Lock()
+	journalEntries := len(wss.journal.vaults)
+	wss.journal.mu.Unlock()
+	require.Equal(t, 0, journalEntries, "untouched vaults must not allocate syncJournal.vaults entries")
 }

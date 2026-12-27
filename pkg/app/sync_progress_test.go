@@ -40,6 +40,15 @@ func TestScopedProgressAndRestart(t *testing.T) {
 		if other, err := j.head(scope[0], scope[1], false); err != nil || other.Seq != 0 {
 			t.Fatal(other, err)
 		}
+		if other, err := j.replay(scope[0], scope[1], j.epoch, 0); err != nil || other.Seq != 0 || other.Inventory {
+			t.Fatal(other, err)
+		}
+	}
+	j.mu.Lock()
+	inMemVaults := len(j.vaults)
+	j.mu.Unlock()
+	if inMemVaults != 1 {
+		t.Fatalf("reads on untouched vaults should not grow syncJournal.vaults; got %d entries", inMemVaults)
 	}
 	entries, err := os.ReadDir(dir)
 	if err != nil {

@@ -49,9 +49,9 @@ func (c *WebsocketClient) hasWSPerm(perm string) bool {
 	return VerifyPermissions(c.GetScope(), "ws", c.effectiveClientType(), perm)
 }
 
-// vaultAllowed enforces fail-closed vault scope validation.
+// vaultAllowed enforces fail-closed vault name and scope validation.
 func (c *WebsocketClient) vaultAllowed(vault string) bool {
-	if vault == "" {
+	if !util.ValidateVaultName(vault) {
 		return false
 	}
 	allowed := c.GetVaults()
@@ -143,7 +143,9 @@ func (w *WebsocketServer) syncWatch(c *WebsocketClient, msg *WebSocketMessage) {
 	}
 	uid := c.UserID()
 	enableReceipts := canReceipt && (p.Receipts == nil || *p.Receipts)
-	c.receipts.watchWithReceipts(uid, p.Vault, enableReceipts)
+	if !c.receipts.watchWithReceipts(uid, p.Vault, enableReceipts) {
+		return
+	}
 	if p.Window && canWindow {
 		c.windows.enable()
 	}
@@ -190,7 +192,7 @@ func (w *WebsocketServer) syncApplied(c *WebsocketClient, msg *WebSocketMessage)
 
 func (w *WebsocketServer) advanceProgress(uid string, vault any, action string, payload any) {
 	v, ok := vault.(string)
-	if w.journal == nil || !ok || v == "" {
+	if w.journal == nil || !ok || !util.ValidateVaultName(v) {
 		return
 	}
 	switch action {
