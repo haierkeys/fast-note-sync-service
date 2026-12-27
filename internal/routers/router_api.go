@@ -50,6 +50,7 @@ func registerAPIRoutes(r *gin.Engine, appContainer *app.App, wss *pkgapp.Websock
 		settingHandler := api_router.NewSettingHandler(appContainer, wss)
 		syncLogHandler := api_router.NewSyncLogHandler(appContainer)
 		tokenHandler := api_router.NewTokenHandler(appContainer)
+		pluginTokens := api_router.NewPluginTokenHandler(appContainer, wss)
 		stytchOAuthHandler := api_router.NewStytchOAuthHandler(appContainer)
 		oidcHandler := api_router.NewOIDCHandler(appContainer)
 
@@ -121,6 +122,12 @@ func registerAPIRoutes(r *gin.Engine, appContainer *app.App, wss *pkgapp.Websock
 			auth.POST("/oauth/stytch/authorize/start", stytchOAuthHandler.AuthorizeStart)
 			auth.POST("/oauth/stytch/authorize/submit", stytchOAuthHandler.AuthorizeSubmit)
 
+			// Plugin-side restricted token management routes
+			// 插件侧受限令牌管理接口
+			auth.GET("/plugin/tokens", pluginTokens.List)
+			auth.PUT("/plugin/token/:id", pluginTokens.Update)
+			auth.DELETE("/plugin/token/:id", pluginTokens.Revoke)
+			auth.GET("/plugin/token/:id/logs", pluginTokens.ListLogs)
 			auth.GET("/note", noteHandler.Get)
 			auth.POST("/note", noteHandler.CreateOrUpdate)
 			auth.DELETE("/note", noteHandler.Delete)

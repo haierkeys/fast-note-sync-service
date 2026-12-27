@@ -43,18 +43,18 @@ type TokenActiveClient struct {
 // TokenResponse defines the response structure for a token
 // TokenResponse 定义令牌的响应结构
 type TokenResponse struct {
-	ID         int64      `json:"id"`                   // Token ID // 令牌 ID
-	Scope      string     `json:"scope"`                // Permission Scope // 权限范围
-	ClientType string     `json:"clientType"`           // Client Type // 客户端类型
-	BoundIP    string     `json:"boundIp"`              // Bound IP // 绑定 IP
-	UserAgent  string     `json:"userAgent"`            // User Agent // 用户代理
-	Vaults     string     `json:"vaults"`               // Restrict Vaults // 限制笔记库
-	IssueType  int        `json:"issueType"`            // Issue Type // 签发类型
-	LastUsedAt timex.Time `json:"lastUsedAt"`           // Last Used Time // 最后使用时间
-	ExpiredAt  timex.Time `json:"expiredAt"`            // Expiration Time // 过期时间
-	CreatedAt  timex.Time `json:"createdAt"`            // Creation Time // 创建时间
-	IsWsOnline    bool                `json:"isWsOnline"`    // Is WS Online // WS 是否在线
-	ActiveClients []string            `json:"activeClients"` // Active Clients // 活跃客户端
+	ID            int64      `json:"id"`            // Token ID // 令牌 ID
+	Scope         string     `json:"scope"`         // Permission Scope // 权限范围
+	ClientType    string     `json:"clientType"`    // Client Type // 客户端类型
+	BoundIP       string     `json:"boundIp"`       // Bound IP // 绑定 IP
+	UserAgent     string     `json:"userAgent"`     // User Agent // 用户代理
+	Vaults        string     `json:"vaults"`        // Restrict Vaults // 限制笔记库
+	IssueType     int        `json:"issueType"`     // Issue Type // 签发类型
+	LastUsedAt    timex.Time `json:"lastUsedAt"`    // Last Used Time // 最后使用时间
+	ExpiredAt     timex.Time `json:"expiredAt"`     // Expiration Time // 过期时间
+	CreatedAt     timex.Time `json:"createdAt"`     // Creation Time // 创建时间
+	IsWsOnline    bool       `json:"isWsOnline"`    // Is WS Online // WS 是否在线
+	ActiveClients []string   `json:"activeClients"` // Active Clients // 活跃客户端
 }
 
 // TokenCreateResponse defines the response structure when creating a token
@@ -82,4 +82,25 @@ type TokenLogResponse struct {
 // TokenLogListRequest 定义列出令牌日志的请求
 type TokenLogListRequest struct {
 	pkgapp.PaginationRequest
+}
+
+// PluginTokenDTO token info returned to plugin-side client management
+// PluginTokenDTO 插件侧客户端管理返回的令牌信息
+type PluginTokenDTO struct {
+	TokenResponse
+	// OnlineClients 仅包含当前真实在线的 WS 连接名（与 ActiveClients 的“近一小时活跃”区分）
+	// OnlineClients contains only currently connected WS client names (unlike ActiveClients,
+	// which also includes clients seen in the last hour)
+	OnlineClients []string `json:"onlineClients"`
+	IsCurrent     bool     `json:"isCurrent"`
+	Editable      bool     `json:"editable"`
+	Revocable     bool     `json:"revocable"`
+}
+
+// PluginTokenListResponse plugin-side token list response
+// PluginTokenListResponse 插件侧令牌列表响应
+type PluginTokenListResponse struct {
+	List           []*PluginTokenDTO `json:"list"`
+	CurrentTokenID int64             `json:"currentTokenId"`
+	CanManage      bool              `json:"canManage"`
 }
