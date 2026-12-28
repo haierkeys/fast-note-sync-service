@@ -145,6 +145,44 @@ func syncDownloadDelete(context, typeName string) {
 	syncDownloadCacheMap.Delete(key)
 }
 
+// syncDownloadDropStale 在同一连接发起同一类型的新一轮同步时，删除该连接该类型其他 context 的
+// 旧下行条目：新一轮已取代旧轮，旧条目的后续页不会再被 ACK，只会驻留到连接关闭或 24h 上限。
+// 连接身份按 ConnDone（连接的 WsCtx.Done()）比较；done 为 nil 时无法识别连接，不做清理。
+// syncDownloadDropStale drops this connection's older download entries of the same type (other
+// contexts) when a new sync round starts: the new round supersedes them, so their remaining pages
+// will never be ACKed and would otherwise linger until the connection closes or the 24h cap.
+// The connection is identified by ConnDone (the connection's WsCtx.Done()); a nil done means the
+// connection cannot be identified, so nothing is dropped.
+func syncDownloadDropStale(done <-chan struct{}, typeName, context string) {
+	if done == nil {
+		return
+	}
+	syncDownloadCacheMap.Range(func(k, v interface{}) bool {
+		e := v.(*syncDownloadEntry)
+		if e.ConnDone == done && e.TypeName == typeName && e.Context != context {
+			syncDownloadCacheMap.Delete(k)
+		}
+		return true
+	})
+}
+
+// handleSyncPageAckNotFound 记录找不到分页缓存的下行 ACK，并刻意不回任何消息。
+// 不能回 XxxSyncEnd{LastTime: 0} 兜底：多页窗口下，前面的页确认可能晚于末页发出（末页发出后
+// 条目立即删除）才到达，此时回一条同 context 的假 SyncEnd 会被客户端当成本轮结束，把本轮真实
+// lastTime 覆盖为 0，下一轮从 0 全量重拉；而 context 已失效时客户端会忽略旧轮消息。不回包也不会
+// 造成死循环：客户端按 15s 重发 ACK，并由同步停滞看门狗结束本轮重新协商。
+// handleSyncPageAckNotFound logs a page ACK whose download entry is gone and deliberately sends
+// nothing back. Replying with a synthetic XxxSyncEnd{LastTime: 0} is unsafe: with a multi-page
+// window an ACK for an earlier page can arrive after the last page was sent (which deletes the
+// entry immediately); a same-context fake SyncEnd then overwrites the client's real round
+// watermark with 0, forcing a full re-pull next round. Silent return cannot loop forever: the
+// client resends the ACK every 15s and its sync-stall watchdog ends and renegotiates the round.
+func handleSyncPageAckNotFound(log *zap.Logger, label, traceID, context string) {
+	log.Warn(label+": sync download entry not found",
+		zap.String(logger.FieldTraceID, traceID),
+		zap.String("context", context))
+}
+
 // pump 推进下行窗口（同步流水线设计 §4.2）：在窗口允许的范围内尽量多发送尚未发出的页。
 // Window=0（stop-and-wait）时 max(Window,1)=1，循环每次调用最多发一页，与 3.5.x 前逐页行为
 // 逐消息等价。isLast 页发送完成后立即销毁 entry 并返回，不再继续推进。
