@@ -154,6 +154,7 @@ message NoteSyncModifyMessage {
     int64 ctime = 5;
     int64 mtime = 6;
     int64 lastTime = 7;
+    string revision = 8;
 }
 
 message NoteSyncDeleteMessage {
@@ -175,6 +176,7 @@ message NoteSyncRenameMessage {
     string oldPath = 7;
     string oldPathHash = 8;
     int64 lastTime = 9;
+    string revision = 10;
 }
 
 message NoteSyncMtimeMessage {
@@ -182,6 +184,7 @@ message NoteSyncMtimeMessage {
     int64 ctime = 2;
     int64 mtime = 3;
     int64 lastTime = 4;
+    string revision = 5;
 }
 
 message NoteSyncEndMessage {
@@ -205,6 +208,7 @@ message NoteModifyAckMessage {
     string path = 2;
     string pathHash = 3;
     string clientOpId = 4; // Opaque client operation ID echoed verbatim in the matching ACK; empty for legacy clients // 客户端操作 ID，在对应 ACK 中原样回显；旧客户端为空
+    string revision = 5; // Authoritative canonical revision token after this commit // 提交后的权威规范版本号
 }
 
 message NoteRenameAckMessage {
@@ -212,6 +216,7 @@ message NoteRenameAckMessage {
     string path = 2;
     string pathHash = 3;
     string clientOpId = 4; // Opaque client operation ID echoed verbatim in the matching ACK; empty for legacy clients // 客户端操作 ID，在对应 ACK 中原样回显；旧客户端为空
+    string revision = 5; // Authoritative canonical revision token after this rename // 重命名后的权威规范版本号
 }
 
 message NoteDeleteAckMessage {
@@ -219,6 +224,7 @@ message NoteDeleteAckMessage {
     string path = 2;
     string pathHash = 3;
     string clientOpId = 4; // Opaque client operation ID echoed verbatim in the matching ACK; empty for legacy clients // 客户端操作 ID，在对应 ACK 中原样回显；旧客户端为空
+    string revision = 5; // Authoritative canonical tombstone revision ("deleted:<lastTime>") // 删除后的权威墓碑版本号
 }
 
 // ------------------------------------
@@ -308,6 +314,7 @@ message FileSyncModifyMessage {
     int64 ctime = 5;
     int64 mtime = 6;
     int64 lastTime = 7;
+    string revision = 8;
 }
 
 message FileSyncDeleteMessage {
@@ -329,6 +336,7 @@ message FileSyncRenameMessage {
     int64 lastTime = 7;
     string oldPath = 8;
     string oldPathHash = 9;
+    string revision = 10;
 }
 
 message FileSyncMtimeMessage {
@@ -336,6 +344,7 @@ message FileSyncMtimeMessage {
     int64 ctime = 2;
     int64 mtime = 3;
     int64 lastTime = 4;
+    string revision = 5;
 }
 
 message FileSyncEndMessage {
@@ -369,6 +378,7 @@ message FileRenameAckMessage {
     string path = 2;
     string pathHash = 3;
     string clientOpId = 4; // Opaque client operation ID echoed verbatim in the matching ACK; empty for legacy clients // 客户端操作 ID，在对应 ACK 中原样回显；旧客户端为空
+    string revision = 5;
 }
 
 message FileUploadAckMessage {
@@ -376,6 +386,7 @@ message FileUploadAckMessage {
     string path = 2;
     string pathHash = 3;
     string clientOpId = 4; // Opaque client operation ID echoed verbatim in the matching ACK; empty for legacy clients // 客户端操作 ID，在对应 ACK 中原样回显；旧客户端为空
+    string revision = 5;
 }
 
 message FileDeleteAckMessage {
@@ -383,6 +394,7 @@ message FileDeleteAckMessage {
     string path = 2;
     string pathHash = 3;
     string clientOpId = 4; // Opaque client operation ID echoed verbatim in the matching ACK; empty for legacy clients // 客户端操作 ID，在对应 ACK 中原样回显；旧客户端为空
+    string revision = 5;
 }
 
 // ------------------------------------
@@ -463,6 +475,7 @@ message SettingSyncModifyMessage {
     int64 ctime = 6;
     int64 mtime = 7;
     int64 lastTime = 8;
+    string revision = 9;
 }
 
 message SettingSyncDeleteMessage {
@@ -478,6 +491,7 @@ message SettingSyncMtimeMessage {
     int64 ctime = 2;
     int64 mtime = 3;
     int64 lastTime = 4;
+    string revision = 5;
 }
 
 message SettingSyncEndMessage {
@@ -497,6 +511,7 @@ message SettingModifyAckMessage {
     string path = 2;
     string pathHash = 3;
     string clientOpId = 4; // Opaque client operation ID echoed verbatim in the matching ACK; empty for legacy clients // 客户端操作 ID，在对应 ACK 中原样回显；旧客户端为空
+    string revision = 5;
 }
 
 message SettingDeleteAckMessage {
@@ -504,6 +519,7 @@ message SettingDeleteAckMessage {
     string path = 2;
     string pathHash = 3;
     string clientOpId = 4; // Opaque client operation ID echoed verbatim in the matching ACK; empty for legacy clients // 客户端操作 ID，在对应 ACK 中原样回显；旧客户端为空
+    string revision = 5;
 }
 
 // ------------------------------------
@@ -567,6 +583,7 @@ message FolderSyncModifyMessage {
     int64 ctime = 3;
     int64 mtime = 4;
     int64 lastTime = 5;
+    string revision = 6;
 }
 
 message FolderSyncDeleteMessage {
@@ -585,6 +602,7 @@ message FolderSyncRenameMessage {
     string oldPath = 5;
     string oldPathHash = 6;
     int64 lastTime = 7;
+    string revision = 8;
 }
 
 message FolderSyncEndMessage {
@@ -598,6 +616,7 @@ message FolderModifyAckMessage {
     string path = 2;
     string pathHash = 3;
     string clientOpId = 4; // Opaque client operation ID echoed verbatim in the matching ACK; empty for legacy clients // 客户端操作 ID，在对应 ACK 中原样回显；旧客户端为空
+    string revision = 5;
 }
 
 message FolderRenameAckMessage {
@@ -605,6 +624,7 @@ message FolderRenameAckMessage {
     string path = 2;
     string pathHash = 3;
     string clientOpId = 4; // Opaque client operation ID echoed verbatim in the matching ACK; empty for legacy clients // 客户端操作 ID，在对应 ACK 中原样回显；旧客户端为空
+    string revision = 5;
 }
 
 message FolderDeleteAckMessage {
@@ -612,6 +632,7 @@ message FolderDeleteAckMessage {
     string path = 2;
     string pathHash = 3;
     string clientOpId = 4; // Opaque client operation ID echoed verbatim in the matching ACK; empty for legacy clients // 客户端操作 ID，在对应 ACK 中原样回显；旧客户端为空
+    string revision = 5;
 }
 
 // ------------------------------------

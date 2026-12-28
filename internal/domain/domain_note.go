@@ -44,6 +44,7 @@ type Note struct {
 	// Rev 是乐观并发控制的版本号，每次变更（写内容、重命名、软删除、恢复）原子加一，
 	// 与 Version 无关（Version 会被历史记录子系统改写）。
 	Rev              int64
+	Revision         string // Canonical WebSocket commit token, independent of REST Rev.
 	ClientName       string
 	ClientType       string
 	ClientVersion    string
@@ -220,6 +221,8 @@ type NoteRepository interface {
 
 	// ListByPathPrefix 根据路径前缀获取笔记列表
 	ListByPathPrefix(ctx context.Context, pathPrefix string, vaultID, uid int64) ([]*Note, error)
+	// ListByPathPrefixMeta fetches metadata only for structural checks.
+	ListByPathPrefixMeta(ctx context.Context, pathPrefix string, vaultID, uid int64) ([]*Note, error)
 
 	// RecycleClear 清理回收站
 	RecycleClear(ctx context.Context, path, pathHash string, vaultID, uid int64) error

@@ -131,6 +131,9 @@ func (c *WebsocketClient) sendProgress(action, vault string, data any) {
 }
 
 func (w *WebsocketServer) syncWatch(c *WebsocketClient, msg *WebSocketMessage) {
+	if c.VersionBlockedError() != nil {
+		return
+	}
 	p, ok := c.parseProgressRequest(msg)
 	if !ok {
 		return
@@ -150,6 +153,10 @@ func (w *WebsocketServer) syncWatch(c *WebsocketClient, msg *WebSocketMessage) {
 		c.windows.enable()
 	}
 	if !p.Sequence || w.journal == nil || !canSequence {
+		return
+	}
+	if err := w.flushSyncJournal(uid, p.Vault); err != nil {
+		log(LogWarn, "Withholding SyncHead until pending changes are durable", zap.Error(err))
 		return
 	}
 	var head syncHead

@@ -21,20 +21,20 @@ type NoteUpdateCheckRequest struct {
 // NoteModifyOrCreateRequest Request parameters for creating or modifying a note
 // 用于创建或修改笔记的请求参数
 type NoteModifyOrCreateRequest struct {
-	Vault              string `json:"vault" form:"vault" binding:"required" example:"MyVault"`      // Vault name // 保险库名称
-	Path               string `json:"path" form:"path" binding:"required" example:"ReadMe.md"`      // Note path // 笔记路径
-	PathHash           string `json:"pathHash" form:"pathHash" example:"hash123"`                   // Path hash // 路径哈希
-	BaseHash           string `json:"baseHash" form:"baseHash" binding:"" example:"bhash789"`       // Base hash for sync // 同步基准哈希
-	BaseHashMissing    bool   `json:"baseHashMissing" form:"baseHashMissing" example:"false"`       // Marks if baseHash is unavailable // 标记基准哈希是否缺失
-	Content            string `json:"content" form:"content" binding:"" example:"# Hello World"`    // Note content // 笔记内容
-	ContentHash        string `json:"contentHash" form:"contentHash" binding:"" example:"chash012"` // Content hash // 内容哈希
-	Ctime              int64  `json:"ctime" form:"ctime" example:"1700000000000"`                   // Creation timestamp in milliseconds // 创建时间戳（毫秒）
-	Mtime              int64  `json:"mtime" form:"mtime" example:"1700000000000"`                   // Modification timestamp in milliseconds // 修改时间戳（毫秒）
-	CreateOnly         bool   `json:"createOnly" form:"createOnly" example:"false"`                 // If true, fail if note already exists // 如果为 true，笔记已存在则失败
-	Context            string `json:"context" form:"context" example:"ctx123"`                      // Context // 同步上下文
-	IsConflictResolved bool   `json:"isConflictResolved" form:"isConflictResolved" example:"false"` // Marks if conflict is resolved manually // 标记是否为手动解决冲突
-	Revision        *int64 `json:"revision" form:"revision" example:"7"` // Expected revision for conditional writes (optional); omit for a legacy unconditional write // 条件写入所需的期望版本号（可选），省略即为旧式无条件写入
-	AllowTombstoneRevive bool `json:"-" form:"-"` // Internal: allow reviving a soft-deleted note (WebSocket path only) // 内部字段：允许复活软删除笔记（仅 WebSocket 路径）
+	Vault                string `json:"vault" form:"vault" binding:"required" example:"MyVault"`      // Vault name // 保险库名称
+	Path                 string `json:"path" form:"path" binding:"required" example:"ReadMe.md"`      // Note path // 笔记路径
+	PathHash             string `json:"pathHash" form:"pathHash" example:"hash123"`                   // Path hash // 路径哈希
+	BaseHash             string `json:"baseHash" form:"baseHash" binding:"" example:"bhash789"`       // Base hash for sync // 同步基准哈希
+	BaseHashMissing      bool   `json:"baseHashMissing" form:"baseHashMissing" example:"false"`       // Marks if baseHash is unavailable // 标记基准哈希是否缺失
+	Content              string `json:"content" form:"content" binding:"" example:"# Hello World"`    // Note content // 笔记内容
+	ContentHash          string `json:"contentHash" form:"contentHash" binding:"" example:"chash012"` // Content hash // 内容哈希
+	Ctime                int64  `json:"ctime" form:"ctime" example:"1700000000000"`                   // Creation timestamp in milliseconds // 创建时间戳（毫秒）
+	Mtime                int64  `json:"mtime" form:"mtime" example:"1700000000000"`                   // Modification timestamp in milliseconds // 修改时间戳（毫秒）
+	CreateOnly           bool   `json:"createOnly" form:"createOnly" example:"false"`                 // If true, fail if note already exists // 如果为 true，笔记已存在则失败
+	Context              string `json:"context" form:"context" example:"ctx123"`                      // Context // 同步上下文
+	IsConflictResolved   bool   `json:"isConflictResolved" form:"isConflictResolved" example:"false"` // Marks if conflict is resolved manually // 标记是否为手动解决冲突
+	Revision             *int64 `json:"revision" form:"revision" example:"7"`                         // Expected revision for conditional writes (optional); omit for a legacy unconditional write // 条件写入所需的期望版本号（可选），省略即为旧式无条件写入
+	AllowTombstoneRevive bool   `json:"-" form:"-"`                                                   // Internal: allow reviving a soft-deleted note (WebSocket path only) // 内部字段：允许复活软删除笔记（仅 WebSocket 路径）
 	// ClientOpID opaque client operation identifier echoed back in matching ACK; optional
 	// ClientOpID 客户端操作 ID，在对应 ACK 中原样回显；可选字段
 	ClientOpID string `json:"clientOpId,omitempty"`
@@ -59,7 +59,7 @@ type NoteDeleteRequest struct {
 	Path     string `json:"path" form:"path" binding:"required" example:"ReadMe.md"` // Note path // 笔记路径
 	PathHash string `json:"pathHash" form:"pathHash" example:"hash123"`              // Path hash // 路径哈希
 	Context  string `json:"context" form:"context" example:"ctx123"`                 // Context // 同步上下文
-	Revision *int64 `json:"revision" form:"revision" example:"7"` // Expected revision for conditional writes (optional); omit for a legacy unconditional write // 条件写入所需的期望版本号（可选），省略即为旧式无条件写入
+	Revision *int64 `json:"revision" form:"revision" example:"7"`                    // Expected revision for conditional writes (optional); omit for a legacy unconditional write // 条件写入所需的期望版本号（可选），省略即为旧式无条件写入
 	// ClientOpID opaque client operation identifier echoed back in matching ACK; optional
 	// ClientOpID 客户端操作 ID，在对应 ACK 中原样回显；可选字段
 	ClientOpID string `json:"clientOpId,omitempty"`
@@ -71,7 +71,7 @@ type NoteRestoreRequest struct {
 	Vault    string `json:"vault" form:"vault" binding:"required" example:"MyVault"` // Vault name // 保险库名称
 	Path     string `json:"path" form:"path" binding:"required" example:"ReadMe.md"` // Note path // 笔记路径
 	PathHash string `json:"pathHash" form:"pathHash" example:"hash123"`              // Path hash // 路径哈希
-	Revision *int64 `json:"revision" form:"revision" example:"7"` // Expected revision for conditional writes (optional); omit for a legacy unconditional write // 条件写入所需的期望版本号（可选），省略即为旧式无条件写入
+	Revision *int64 `json:"revision" form:"revision" example:"7"`                    // Expected revision for conditional writes (optional); omit for a legacy unconditional write // 条件写入所需的期望版本号（可选），省略即为旧式无条件写入
 }
 
 // NoteRecycleClearRequest clean recycle bin request
@@ -90,7 +90,7 @@ type NotePatchFrontmatterRequest struct {
 	PathHash string                 `json:"pathHash" form:"pathHash" example:"hash123"`                                                            // Path hash // 路径哈希
 	Updates  map[string]interface{} `json:"updates" form:"updates" swaggertype:"object,array,string" `                                             // Fields to update // 待更新字段
 	Remove   []string               `json:"remove" form:"remove" swaggertype:"array,string" swagexample:"[\"item1\",\"item2\"]" example:"old_tag"` // Fields to remove // 待移除字段
-	Revision *int64 `json:"revision" form:"revision" example:"7"` // Expected revision for conditional writes (optional); omit for a legacy unconditional write // 条件写入所需的期望版本号（可选），省略即为旧式无条件写入
+	Revision *int64                 `json:"revision" form:"revision" example:"7"`                                                                  // Expected revision for conditional writes (optional); omit for a legacy unconditional write // 条件写入所需的期望版本号（可选），省略即为旧式无条件写入
 }
 
 // NoteAppendRequest parameters for appending content to a note
@@ -100,7 +100,7 @@ type NoteAppendRequest struct {
 	Path     string `json:"path" form:"path" binding:"required" example:"ReadMe.md"`              // Note path // 笔记路径
 	PathHash string `json:"pathHash" form:"pathHash" example:"hash123"`                           // Path hash // 路径哈希
 	Content  string `json:"content" form:"content" binding:"required" example:"Appended content"` // Content to append // 追加内容
-	Revision *int64 `json:"revision" form:"revision" example:"7"` // Expected revision for conditional writes (optional); omit for a legacy unconditional write // 条件写入所需的期望版本号（可选），省略即为旧式无条件写入
+	Revision *int64 `json:"revision" form:"revision" example:"7"`                                 // Expected revision for conditional writes (optional); omit for a legacy unconditional write // 条件写入所需的期望版本号（可选），省略即为旧式无条件写入
 }
 
 // NotePrependRequest parameters for prepending content to a note
@@ -110,7 +110,7 @@ type NotePrependRequest struct {
 	Path     string `json:"path" form:"path" binding:"required" example:"ReadMe.md"`                 // Note path // 笔记路径
 	PathHash string `json:"pathHash" form:"pathHash" example:"hash123"`                              // Path hash // 路径哈希
 	Content  string `json:"content" form:"content" binding:"required" example:"Prepended content\n"` // Content to prepend // 头部添加内容
-	Revision *int64 `json:"revision" form:"revision" example:"7"` // Expected revision for conditional writes (optional); omit for a legacy unconditional write // 条件写入所需的期望版本号（可选），省略即为旧式无条件写入
+	Revision *int64 `json:"revision" form:"revision" example:"7"`                                    // Expected revision for conditional writes (optional); omit for a legacy unconditional write // 条件写入所需的期望版本号（可选），省略即为旧式无条件写入
 }
 
 // NoteReplaceRequest parameters for find/replace in a note
@@ -124,7 +124,7 @@ type NoteReplaceRequest struct {
 	Regex         bool   `json:"regex" form:"regex" example:"false"`                      // Use regex // 使用正则
 	All           bool   `json:"all" form:"all" example:"true"`                           // Replace all matches // 替换所有
 	FailIfNoMatch bool   `json:"failIfNoMatch" form:"failIfNoMatch" example:"true"`       // Fail if no match found // 若无匹配则失败
-	Revision      *int64 `json:"revision" form:"revision" example:"7"` // Expected revision for conditional writes (optional); omit for a legacy unconditional write // 条件写入所需的期望版本号（可选），省略即为旧式无条件写入
+	Revision      *int64 `json:"revision" form:"revision" example:"7"`                    // Expected revision for conditional writes (optional); omit for a legacy unconditional write // 条件写入所需的期望版本号（可选），省略即为旧式无条件写入
 }
 
 // NoteMoveRequest parameters for moving a note
@@ -201,7 +201,7 @@ type NoteRenameRequest struct {
 	OldPath     string `json:"oldPath" form:"oldPath" binding:"required" example:"OldName.md"` // Old path // 旧路径
 	OldPathHash string `json:"oldPathHash" form:"oldPathHash" example:"ohash456"`              // Old path hash // 旧路径哈希
 	Context     string `json:"context" form:"context" example:"ctx123"`                        // Context // 同步上下文
-	Revision    *int64 `json:"revision" form:"revision" example:"7"` // Expected revision for conditional writes (optional); omit for a legacy unconditional write // 条件写入所需的期望版本号（可选），省略即为旧式无条件写入
+	Revision    *int64 `json:"revision" form:"revision" example:"7"`                           // Expected revision for conditional writes (optional); omit for a legacy unconditional write // 条件写入所需的期望版本号（可选），省略即为旧式无条件写入
 	// ClientOpID opaque client operation identifier echoed back in matching ACK; optional
 	// ClientOpID 客户端操作 ID，在对应 ACK 中原样回显；可选字段
 	ClientOpID string `json:"clientOpId,omitempty"`
@@ -255,10 +255,11 @@ type NoteDTO struct {
 	ClientType       string     `json:"clientType"`                     // Client type // 客户端类型
 	ClientVersion    string     `json:"clientVersion"`                  // Client version // 客户端版本
 	UpdatedTimestamp int64      `json:"lastTime"`                       // Record update timestamp // 记录更新时间戳
+	CommitRevision   string     `json:"-"`                              // Authoritative canonical revision token // 权威规范版本号
 	UpdatedAt        timex.Time `json:"updatedAt"`                      // Updated at time // 更新时间
 	CreatedAt        timex.Time `json:"createdAt"`                      // Created at time // 创建时间
-	Revision         int64      `json:"revision" form:"revision"`         // Concurrency revision for conditional writes // 条件写入使用的版本号
-	Unchanged        bool       `json:"-" form:"-"`                       // Set by Delete when record was missing or already deleted (no write happened) // 由 Delete 设置：记录不存在或已是删除状态，本次未写库
+	Revision         int64      `json:"revision" form:"revision"`       // Concurrency revision for conditional writes // 条件写入使用的版本号
+	Unchanged        bool       `json:"-" form:"-"`                     // Set by Delete when record was missing or already deleted (no write happened) // 由 Delete 设置：记录不存在或已是删除状态，本次未写库
 }
 
 // NoteNoContentDTO Note DTO without content
@@ -276,9 +277,10 @@ type NoteNoContentDTO struct {
 	ClientType       string     `json:"clientType"`                       // Client type // 客户端类型
 	ClientVersion    string     `json:"clientVersion"`                    // Client version // 客户端版本
 	UpdatedTimestamp int64      `json:"lastTime" form:"updatedTimestamp"` // Record update timestamp // 记录更新时间戳
+	CommitRevision   string     `json:"-"`                                // Authoritative canonical revision token // 权威规范版本号
 	UpdatedAt        timex.Time `json:"updatedAt"`                        // Updated at time // 更新时间
 	CreatedAt        timex.Time `json:"createdAt"`                        // Created at time // 创建时间
-	Revision         int64 `json:"revision" form:"revision"` // Concurrency revision for conditional writes // 条件写入使用的版本号
+	Revision         int64      `json:"revision" form:"revision"`         // Concurrency revision for conditional writes // 条件写入使用的版本号
 }
 
 // NoteConflictData is the payload returned with a rejected conditional write (codes 452/453).

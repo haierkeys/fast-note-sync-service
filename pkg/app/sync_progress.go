@@ -46,16 +46,18 @@ type syncHead struct {
 }
 
 type persistedHistory struct {
-	Epoch   string         `json:"epoch"`
-	Seq     uint64         `json:"seq"`
-	Changes []syncRevision `json:"changes"`
+	Delivered map[string]string `json:"delivered,omitempty"`
+	Epoch     string            `json:"epoch"`
+	Seq       uint64            `json:"seq"`
+	Changes   []syncRevision    `json:"changes"`
 }
 
 type vaultJournalState struct {
-	mu      sync.Mutex
-	loaded  bool
-	seq     uint64
-	history []syncRevision
+	delivered map[string]string
+	mu        sync.Mutex
+	loaded    bool
+	seq       uint64
+	history   []syncRevision
 }
 
 // One writer per directory. Reserve counters in blocks so a burst of small writes
@@ -159,6 +161,7 @@ func (j *syncJournal) loadLocked(key [32]byte, st *vaultJournalState) error {
 	if err != nil {
 		if os.IsNotExist(err) {
 			st.seq = 0
+			st.loaded = true
 			st.history = nil
 			return nil
 		}
@@ -171,7 +174,7 @@ func (j *syncJournal) loadLocked(key [32]byte, st *vaultJournalState) error {
 	st.seq = reserved
 	st.history = nil
 	if reserved > 0 {
-		if seq, hist, ok := j.loadHistory(key, reserved); ok {
+		if seq, hist, ok := j.loadHistory(key, reserved, st); ok {
 			st.seq = seq
 			st.history = hist
 		}
@@ -180,7 +183,7 @@ func (j *syncJournal) loadLocked(key [32]byte, st *vaultJournalState) error {
 	return nil
 }
 
-func (j *syncJournal) loadHistory(key [32]byte, reserved uint64) (uint64, []syncRevision, bool) {
+func (j *syncJournal) loadHistory(key [32]byte, reserved uint64, st *vaultJournalState) (uint64, []syncRevision, bool) {
 	b, err := os.ReadFile(j.histPath(key))
 	if err != nil {
 		return 0, nil, false
@@ -207,19 +210,27 @@ func (j *syncJournal) loadHistory(key [32]byte, reserved uint64) (uint64, []sync
 			return 0, nil, false
 		}
 	}
+	st.delivered = ph.Delivered
 	return ph.Seq, ph.Changes, true
 }
 
-func (j *syncJournal) saveHistory(key [32]byte, seq uint64, history []syncRevision) error {
+func (j *syncJournal) saveHistory(key [32]byte, seq uint64, history []syncRevision, delivered map[string]string) error {
 	payload, err := json.Marshal(persistedHistory{
-		Epoch:   j.epoch,
-		Seq:     seq,
-		Changes: history,
+		Epoch:     j.epoch,
+		Seq:       seq,
+		Changes:   history,
+		Delivered: delivered,
 	})
 	if err != nil {
 		return err
 	}
-	return writeFileAtomic(j.dir, j.histPath(key), ".hist-*", payload, false)
+	if err := writeFileAtomic(j.dir, j.histPath(key), ".hist-*", payload, len(delivered) > 0); err != nil {
+		return err
+	}
+	if len(delivered) > 0 {
+		return syncJournalDir(j.dir)
+	}
+	return nil
 }
 
 func (j *syncJournal) head(uid, vault string, advance bool, changes ...syncRevision) (syncHead, error) {
@@ -245,33 +256,42 @@ func (j *syncJournal) head(uid, vault string, advance bool, changes ...syncRevis
 		return syncHead{}, err
 	}
 	if advance {
-		if st.seq%256 == 0 {
-			if st.seq+256 >= 1<<53 {
-				return syncHead{}, fmt.Errorf("sync counter exhausted")
-			}
-			if err := j.reserve(key, st.seq+256); err != nil {
-				return syncHead{}, err
-			}
-		}
-		st.seq++
-		st.loaded = true
 		var r syncRevision
 		if len(changes) > 0 {
 			r = changes[0]
 		}
-		r.Seq = st.seq
-		if len(st.history) == replayLimit {
-			copy(st.history, st.history[1:])
-			st.history[replayLimit-1] = r
-		} else {
-			st.history = append(st.history, r)
-		}
-		if err := j.saveHistory(key, st.seq, st.history); err != nil {
-			// Remove any stale history file so a future restart safely falls back to inventory.
-			_ = os.Remove(j.histPath(key))
+		if err := j.appendLocked(key, st, r, st.delivered); err != nil {
+			return syncHead{}, err
 		}
 	}
 	return syncHead{Epoch: j.epoch, Seq: st.seq}, nil
+}
+
+// Publish the checkpoint and revision together. No new sequence is visible in
+// memory until the strict snapshot has been installed and synced.
+func (j *syncJournal) appendLocked(key [32]byte, st *vaultJournalState, r syncRevision, delivered map[string]string) error {
+	if st.seq%256 == 0 {
+		if st.seq+256 >= 1<<53 {
+			return fmt.Errorf("sync counter exhausted")
+		}
+		if err := j.reserve(key, st.seq+256); err != nil {
+			return err
+		}
+	}
+	r.Seq = st.seq + 1
+	history := st.history
+	if len(history) == replayLimit {
+		history = history[1:]
+	}
+	history = append(history, r)
+	if err := j.saveHistory(key, r.Seq, history, delivered); err != nil {
+		if len(delivered) > 0 {
+			return err
+		}
+		_ = os.Remove(j.histPath(key))
+	}
+	st.history, st.seq, st.loaded, st.delivered = history, r.Seq, true, delivered
+	return nil
 }
 
 func (j *syncJournal) reserve(key [32]byte, n uint64) error {

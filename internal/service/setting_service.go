@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/haierkeys/fast-note-sync-service/pkg/keyedmutex"
 	"time"
 
 	"github.com/haierkeys/fast-note-sync-service/internal/domain"
@@ -87,6 +88,7 @@ type SettingService interface {
 // settingService implementation of SettingService interface
 // settingService 实现 SettingService 接口
 type settingService struct {
+	kmu            *keyedmutex.KeyedMutex
 	settingRepo    domain.SettingRepository // Setting repository // 配置仓库
 	vaultService   VaultService             // Vault service // 仓库服务
 	syncLogService SyncLogService           // Sync log service // 同步日志服务
@@ -101,6 +103,7 @@ type settingService struct {
 // NewSettingService 创建 SettingService 实例
 func NewSettingService(settingRepo domain.SettingRepository, vaultSvc VaultService, syncLogSvc SyncLogService, config *ServiceConfig) SettingService {
 	return &settingService{
+		kmu:            keyedmutex.New(),
 		settingRepo:    settingRepo,
 		vaultService:   vaultSvc,
 		syncLogService: syncLogSvc,
@@ -113,6 +116,7 @@ func NewSettingService(settingRepo domain.SettingRepository, vaultSvc VaultServi
 // WithClient 设置客户端信息，返回新 SettingService 实例
 func (s *settingService) WithClient(clientType, name, version string) SettingService {
 	return &settingService{
+		kmu:            s.kmu,
 		settingRepo:    s.settingRepo,
 		vaultService:   s.vaultService,
 		syncLogService: s.syncLogService,
@@ -167,7 +171,7 @@ func (s *settingService) UpdateCheck(ctx context.Context, uid int64, params *dto
 
 		// Check if content is consistent
 		// 检查内容是否一致
-		if setting.ContentHash == params.ContentHash {
+		if util.SettingHashMatches(setting.ContentHash, setting.Content, params.ContentHash) {
 			// Notify user to update mtime when user mtime is less than server mtime
 			// 当用户 mtime 小于服务端 mtime 时，通知用户更新 mtime
 			if params.Mtime < setting.Mtime {
@@ -223,12 +227,12 @@ func (s *settingService) ModifyOrCreate(ctx context.Context, uid int64, params *
 		if setting != nil {
 			// Check if content is consistent, excluding settings marked as deleted
 			// 检查内容是否一致,排除掉已被标记删除的设置
-			if mtimeCheck && setting.Action != domain.SettingActionDelete && setting.Mtime == params.Mtime && setting.ContentHash == params.ContentHash {
+			if mtimeCheck && setting.Action != domain.SettingActionDelete && setting.Mtime == params.Mtime && util.SettingHashMatches(setting.ContentHash, setting.Content, params.ContentHash) {
 				return &result{isNew: false, dto: s.domainToDTO(setting)}, nil
 			}
 			// If content is consistent but modification time is different, only update modification time
 			// 检查内容是否一致但修改时间不同，则只更新修改时间
-			if mtimeCheck && setting.Mtime < params.Mtime && setting.ContentHash == params.ContentHash {
+			if mtimeCheck && setting.Mtime < params.Mtime && util.SettingHashMatches(setting.ContentHash, setting.Content, params.ContentHash) {
 				err := s.settingRepo.UpdateActionMtime(ctx, domain.SettingActionModify, params.Mtime, setting.ID, uid)
 				if err != nil {
 					return nil, code.ErrorDBQuery.WithDetails(err.Error())

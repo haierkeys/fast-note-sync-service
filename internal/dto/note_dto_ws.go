@@ -12,6 +12,7 @@ type NoteSyncRenameMessage struct {
 	OldPath          string `json:"oldPath" form:"oldPath" example:"OldName.md"`              // Old path // 旧路径
 	OldPathHash      string `json:"oldPathHash" form:"oldPathHash" example:"ofhash456"`       // Old path hash // 旧路径哈希
 	UpdatedTimestamp int64  `json:"lastTime" form:"updatedTimestamp" example:"1700000000"`    // Record update timestamp // 记录更新时间戳
+	Revision         string `json:"revision,omitempty"`                                       // Authoritative canonical revision token // 权威规范版本号
 }
 
 // NoteSyncModifyMessage message content for note modification or creation
@@ -24,6 +25,7 @@ type NoteSyncModifyMessage struct {
 	Ctime            int64  `json:"ctime" form:"ctime" example:"1700000000"`               // Creation timestamp // 创建时间戳
 	Mtime            int64  `json:"mtime" form:"mtime" example:"1700000000"`               // Modification timestamp // 修改时间戳
 	UpdatedTimestamp int64  `json:"lastTime" form:"updatedTimestamp" example:"1700000000"` // Record update timestamp // 记录更新时间戳
+	Revision         string `json:"revision,omitempty"`                                    // Authoritative canonical revision token // 权威规范版本号
 }
 
 // NoteSyncEndMessage message structure returned when sync ends
@@ -50,6 +52,7 @@ type NoteSyncMtimeMessage struct {
 	Ctime            int64  `json:"ctime" form:"ctime" example:"1700000000"`               // Creation timestamp // 创建时间戳
 	Mtime            int64  `json:"mtime" form:"mtime" example:"1700000000"`               // Modification timestamp // 修改时间戳
 	UpdatedTimestamp int64  `json:"lastTime" form:"updatedTimestamp" example:"1700000000"` // Record update timestamp // 记录更新时间戳
+	Revision         string `json:"revision,omitempty"`                                    // Authoritative canonical revision token // 权威规范版本号
 }
 
 // NoteSyncDeleteMessage message structure for note deletion
@@ -72,6 +75,7 @@ type NoteModifyAckMessage struct {
 	// ClientOpID opaque client operation identifier echoed back in matching ACK; optional
 	// ClientOpID 客户端操作 ID，在对应 ACK 中原样回显；可选字段
 	ClientOpID string `json:"clientOpId,omitempty"`
+	Revision   string `json:"revision,omitempty"`
 }
 
 // NoteRenameAckMessage note rename operation ACK, sent back to sender after server processes NoteRename
@@ -83,6 +87,7 @@ type NoteRenameAckMessage struct {
 	// ClientOpID opaque client operation identifier echoed back in matching ACK; optional
 	// ClientOpID 客户端操作 ID，在对应 ACK 中原样回显；可选字段
 	ClientOpID string `json:"clientOpId,omitempty"`
+	Revision   string `json:"revision,omitempty"`
 }
 
 // NoteDeleteAckMessage note delete operation ACK, sent back to sender after server processes NoteDelete
@@ -94,4 +99,5 @@ type NoteDeleteAckMessage struct {
 	// ClientOpID opaque client operation identifier echoed back in matching ACK; optional
 	// ClientOpID 客户端操作 ID，在对应 ACK 中原样回显；可选字段
 	ClientOpID string `json:"clientOpId,omitempty"`
+	Revision   string `json:"revision,omitempty"`
 }

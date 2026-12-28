@@ -319,9 +319,33 @@ type WebsocketClient struct {
 	Lang                string                    // Language preference // 语言偏好
 	Protocol            string                    // Protocol "protobuf" or other // 协议 "protobuf" 或其他
 	ProtoVersion        int                       // Client-declared handshake protocol version, from URL query "pv"; >=2 means the client supports v2 negotiation (negotiation block in auth response, window pipelining, early pb upgrade) // 客户端声明的握手协议版本，来自 URL query "pv"；>=2 表示客户端支持 v2 协商（auth 响应携带协商块、窗口流水线、pb 提前升级）
-	PbEnabled           bool                      // Client's local protobufEnabled setting, from URL query "pb" (1/0); only meaningful when ProtoVersion>=2 // 客户端本地 protobufEnabled 设置，来自 URL query "pb"（1/0）；仅在 ProtoVersion>=2 时有意义
-	currentAction       string                    // Current action type being processed // 当前正在处理的动作类型
-	remoteAddr          string                    // Client real IP address, extracted from HTTP headers / 客户端真实 IP 地址，从 HTTP 头部提取
+	PbEnabled           bool                             // Client's local protobufEnabled setting, from URL query "pb" (1/0); only meaningful when ProtoVersion>=2 // 客户端本地 protobufEnabled 设置，来自 URL query "pb"（1/0）；仅在 ProtoVersion>=2 时有意义
+	versionBlocked      atomic.Pointer[VersionGateError] // Non-nil when rejected by minimum client/protocol version gate
+	currentAction       string                           // Current action type being processed // 当前正在处理的动作类型
+	remoteAddr          string                           // Client real IP address, extracted from HTTP headers / 客户端真实 IP 地址，从 HTTP 头部提取
+}
+
+// SetVersionBlocked records that this connection was rejected by the minimum version gate.
+func (c *WebsocketClient) SetVersionBlocked(err *VersionGateError) {
+	c.versionBlocked.Store(err)
+}
+
+// VersionBlockedError returns the version gate rejection reason if this connection is blocked.
+func (c *WebsocketClient) VersionBlockedError() *VersionGateError {
+	return c.versionBlocked.Load()
+}
+
+// CloseVersionBlocked closes a version-gated connection using a non-reconnect close reason
+// compatible with both vNext (pv>=3) and legacy (<=3.2.18) clients.
+func (c *WebsocketClient) CloseVersionBlocked() {
+	if c.conn == nil {
+		return
+	}
+	if c.ProtoVersion >= CurrentSyncProtocolVersion {
+		_ = c.conn.WriteClose(WSCloseCodeUpgradeRequired, []byte(WSCloseReasonVersionTooOld))
+		return
+	}
+	_ = c.conn.WriteClose(1000, []byte("AuthorizationFaild"))
 }
 
 // UserID returns the authenticated user's ID string safely, or "Guest" when unauthenticated.
@@ -848,6 +872,16 @@ func (c *WebsocketClient) ToResponse(code *code.Code, action ...string) {
 //	  - options[1] (string): optional, identification of action type (ActionType), used for clients to distinguish message types
 //	  - options[1] (string): 选填，动作类型标识 (ActionType)，用于客户端区分消息类型
 func (c *WebsocketClient) BroadcastResponse(code *code.Code, options ...any) {
+	c.broadcastResponse(code, true, options...)
+}
+
+// BroadcastCommitted sends the original live update without advancing a second
+// journal revision. Strict commands already published via their outbox.
+func (c *WebsocketClient) BroadcastCommitted(code *code.Code, excludeSelf bool, action string) {
+	c.broadcastResponse(code, false, excludeSelf, action)
+}
+
+func (c *WebsocketClient) broadcastResponse(code *code.Code, advance bool, options ...any) {
 	isExcludeSelf := false
 	if len(options) > 0 {
 		if b, ok := options[0].(bool); ok {
@@ -885,7 +919,7 @@ func (c *WebsocketClient) BroadcastResponse(code *code.Code, options ...any) {
 		content.Context = code.Context()
 	}
 
-	c.sendBroadcast(&content, actionType, isExcludeSelf)
+	c.sendBroadcast(&content, actionType, isExcludeSelf, advance)
 }
 
 func (c *WebsocketClient) send(responseBytes []byte, isBroadcast bool, isExcludeSelf bool) {
@@ -952,7 +986,7 @@ func (c *WebsocketClient) writePong() error {
 	return err
 }
 
-func (c *WebsocketClient) sendBroadcast(content *Res, actionType string, isExcludeSelf bool) {
+func (c *WebsocketClient) sendBroadcast(content *Res, actionType string, isExcludeSelf, advance bool) {
 	user := c.getUser()
 	if user == nil || c.Server == nil {
 		return
@@ -964,7 +998,9 @@ func (c *WebsocketClient) sendBroadcast(content *Res, actionType string, isExclu
 	if isExcludeSelf {
 		excludeConn = c.conn
 	}
-	c.Server.advanceProgress(user.ID, content.Vault, actionType, content.Data)
+	if advance {
+		c.Server.advanceProgress(user.ID, content.Vault, actionType, content.Data)
+	}
 	targets := c.Server.snapshotUserClients(user.ID, excludeConn)
 	if len(targets) == 0 {
 		return
@@ -1103,6 +1139,7 @@ type ValidatorInterface interface {
 
 type WebsocketServer struct {
 	journal            *syncJournal
+	outbox             SyncOutbox
 	app                AppContainer // App Container (Required) // App Container（必须）
 	handlers           map[string]func(*WebsocketClient, *WebSocketMessage)
 	noAuthHandlers     map[string]func(*WebsocketClient, *WebSocketMessage) // Handlers that do not require user authentication // 免登录鉴权消息处理器集合
@@ -1490,6 +1527,23 @@ func (w *WebsocketServer) Authorization(c *WebsocketClient, msg *WebSocketMessag
 		user.Nickname = userSelect.Nickname
 		c.setAuthUser(user, user.TokenID)
 
+		policy := w.protocolPolicy()
+		versionInfo := w.app.Version()
+		if gateErr := CheckVersionGate(policy, versionInfo.Version, c.effectiveClientType(), c.ClientVersion(), c.ProtoVersion, false); gateErr != nil {
+			c.SetVersionBlocked(gateErr)
+			log(LogWarn, "WS Authorization rejected by version gate",
+				zap.String("uid", user.ID),
+				zap.String("reason", gateErr.Reason),
+				zap.String("clientVersion", gateErr.ClientVersion),
+				zap.Int("protoVersion", c.ProtoVersion),
+				zap.String("minClientVersion", gateErr.MinClientVersion),
+				zap.Int("minProtocolVersion", gateErr.MinProtocolVersion))
+			c.ToResponse(code.ErrorClientVersionTooOld.WithDetails(gateErr.Reason).WithData(gateErr), "Authorization")
+			time.Sleep(150 * time.Millisecond)
+			c.CloseVersionBlocked()
+			return
+		}
+
 		log(LogInfo, "WS Authorization", zap.String("uid", user.ID), zap.String("Nickname", user.Nickname), zap.Int64("TokenID", user.TokenID))
 
 		userConnCount, ok := w.addAuthenticatedUserClient(c)
@@ -1498,8 +1552,6 @@ func (w *WebsocketServer) Authorization(c *WebsocketClient, msg *WebSocketMessag
 			log(LogInfo, "WS Authorization aborted: connection already closed", zap.String("uid", user.ID), zap.String("traceID", c.TraceID))
 			return
 		}
-
-		versionInfo := w.app.Version()
 
 		// Only pv>=2 connections get the negotiation block. 仅 pv>=2 的连接接收协商字段。
 		authData := map[string]interface{}{
@@ -1511,6 +1563,9 @@ func (w *WebsocketServer) Authorization(c *WebsocketClient, msg *WebSocketMessag
 			"gitTag":       versionInfo.GitTag,
 			"buildTime":    versionInfo.BuildTime,
 			"changelog":    versionInfo.Changelog,
+		}
+		for k, v := range BuildAuthCapabilities(policy) {
+			authData[k] = v
 		}
 
 		protobufAck := c.Protocol == "protobuf" && c.PbEnabled
@@ -1580,6 +1635,23 @@ func (w *WebsocketServer) ClientInfo(c *WebsocketClient, msg *WebSocketMessage) 
 	}
 
 	log(LogInfo, "WS ClientInfo", zap.String("uid", uidStr), zap.String("name", c.ClientName()), zap.String("version", c.ClientVersion()), zap.String("offlineSyncStrategy", c.OfflineSyncStrategy()))
+
+	policy := w.protocolPolicy()
+	versionInfo := w.app.Version()
+	if gateErr := CheckVersionGate(policy, versionInfo.Version, c.effectiveClientType(), c.ClientVersion(), c.ProtoVersion, true); gateErr != nil {
+		c.SetVersionBlocked(gateErr)
+		log(LogWarn, "WS ClientInfo rejected by version gate",
+			zap.String("uid", uidStr),
+			zap.String("reason", gateErr.Reason),
+			zap.String("clientVersion", gateErr.ClientVersion),
+			zap.Int("protoVersion", c.ProtoVersion),
+			zap.String("minClientVersion", gateErr.MinClientVersion),
+			zap.Int("minProtocolVersion", gateErr.MinProtocolVersion))
+		c.ToResponse(code.ErrorClientVersionTooOld.WithDetails(gateErr.Reason).WithData(gateErr), "ClientInfo")
+		time.Sleep(150 * time.Millisecond)
+		c.CloseVersionBlocked()
+		return
+	}
 
 	checkVersionInfo := w.app.CheckVersion(c.ClientVersion())
 

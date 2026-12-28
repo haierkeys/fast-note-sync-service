@@ -11,6 +11,7 @@ type SettingSyncModifyMessage struct {
 	Ctime            int64  `json:"ctime" form:"ctime" example:"1700000000"`               // Creation timestamp // 创建时间戳
 	Mtime            int64  `json:"mtime" form:"mtime" example:"1700000000"`               // Modification timestamp // 修改时间戳
 	UpdatedTimestamp int64  `json:"lastTime" form:"updatedTimestamp" example:"1700000000"` // Record update timestamp // 记录更新时间戳
+	Revision         string `json:"revision,omitempty"`                                    // Authoritative canonical revision token // 权威规范版本号
 }
 
 // SettingSyncEndMessage defines the setting sync end message structure
@@ -36,6 +37,7 @@ type SettingSyncMtimeMessage struct {
 	Ctime            int64  `json:"ctime" form:"ctime" example:"1700000000"`               // Creation timestamp // 创建时间戳
 	Mtime            int64  `json:"mtime" form:"mtime" example:"1700000000"`               // Modification timestamp // 修改时间戳
 	UpdatedTimestamp int64  `json:"lastTime" form:"updatedTimestamp" example:"1700000000"` // Record update timestamp // 记录更新时间戳
+	Revision         string `json:"revision,omitempty"`                                    // Authoritative canonical revision token // 权威规范版本号
 }
 
 // SettingSyncDeleteMessage defines the message structure for setting deletion during sync
@@ -46,6 +48,7 @@ type SettingSyncDeleteMessage struct {
 	Ctime            int64  `json:"ctime" form:"ctime" example:"1700000000"`               // Creation timestamp // 创建时间戳
 	Mtime            int64  `json:"mtime" form:"mtime" example:"1700000000"`               // Modification timestamp // 修改时间戳
 	UpdatedTimestamp int64  `json:"lastTime" form:"updatedTimestamp" example:"1700000000"` // Record update timestamp // 记录更新时间戳
+	Revision         string `json:"revision,omitempty"`                                    // Authoritative canonical revision token // 权威规范版本号
 }
 
 // SettingModifyAckMessage setting modify operation ACK
@@ -57,6 +60,7 @@ type SettingModifyAckMessage struct {
 	// ClientOpID opaque client operation identifier echoed back in matching ACK; optional
 	// ClientOpID 客户端操作 ID，在对应 ACK 中原样回显；可选字段
 	ClientOpID string `json:"clientOpId,omitempty"`
+	Revision   string `json:"revision,omitempty"`
 }
 
 // SettingDeleteAckMessage setting delete operation ACK
@@ -68,4 +72,5 @@ type SettingDeleteAckMessage struct {
 	// ClientOpID opaque client operation identifier echoed back in matching ACK; optional
 	// ClientOpID 客户端操作 ID，在对应 ACK 中原样回显；可选字段
 	ClientOpID string `json:"clientOpId,omitempty"`
+	Revision   string `json:"revision,omitempty"`
 }

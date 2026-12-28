@@ -18,6 +18,7 @@ type FolderSyncRenameMessage struct {
 	OldPath          string `json:"oldPath" form:"oldPath" example:"OldFolder"`              // Old path // 旧路径
 	OldPathHash      string `json:"oldPathHash" form:"oldPathHash" example:"ofhash456"`      // Old path hash // 旧路径哈希
 	UpdatedTimestamp int64  `json:"lastTime" form:"updatedTimestamp" example:"1700000000"`   // Record update timestamp // 记录更新时间戳
+	Revision         string `json:"revision,omitempty"`                                      // Authoritative canonical revision token // 权威规范版本号
 }
 
 // FolderSyncDeleteMessage message structure for folder deletion during sync
@@ -38,6 +39,7 @@ type FolderSyncModifyMessage struct {
 	Ctime            int64  `json:"ctime" form:"ctime" example:"1700000000"`               // Creation timestamp // 创建时间戳
 	Mtime            int64  `json:"mtime" form:"mtime" example:"1700000000"`               // Modification timestamp // 修改时间戳
 	UpdatedTimestamp int64  `json:"lastTime" form:"updatedTimestamp" example:"1700000000"` // Record update timestamp // 记录更新时间戳
+	Revision         string `json:"revision,omitempty"`                                    // Authoritative canonical revision token // 权威规范版本号
 }
 
 // FolderModifyAckMessage folder modify operation ACK
@@ -49,6 +51,7 @@ type FolderModifyAckMessage struct {
 	// ClientOpID opaque client operation identifier echoed back in matching ACK; optional
 	// ClientOpID 客户端操作 ID，在对应 ACK 中原样回显；可选字段
 	ClientOpID string `json:"clientOpId,omitempty"`
+	Revision   string `json:"revision,omitempty"`
 }
 
 // FolderRenameAckMessage folder rename operation ACK
@@ -60,6 +63,7 @@ type FolderRenameAckMessage struct {
 	// ClientOpID opaque client operation identifier echoed back in matching ACK; optional
 	// ClientOpID 客户端操作 ID，在对应 ACK 中原样回显；可选字段
 	ClientOpID string `json:"clientOpId,omitempty"`
+	Revision   string `json:"revision,omitempty"`
 }
 
 // FolderDeleteAckMessage folder delete operation ACK
@@ -71,4 +75,5 @@ type FolderDeleteAckMessage struct {
 	// ClientOpID opaque client operation identifier echoed back in matching ACK; optional
 	// ClientOpID 客户端操作 ID，在对应 ACK 中原样回显；可选字段
 	ClientOpID string `json:"clientOpId,omitempty"`
+	Revision   string `json:"revision,omitempty"`
 }

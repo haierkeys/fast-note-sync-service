@@ -29,6 +29,10 @@ func (h *FolderWSHandler) FolderSync(c *pkgapp.WebsocketClient, msg *pkgapp.WebS
 		h.respondErrorWithData(c, code.ErrorInvalidParams.WithDetails(errs.ErrorsToString()), errs, errs.MapsToString(), "websocket_router.folder.FolderSync.BindAndValid", msg)
 		return
 	}
+	if cfg := h.App.Config(); cfg != nil && cfg.Server.RequireResourceCommit && params.Direction != syncPull {
+		c.ToResponse(code.ErrorInvalidParams.WithDetails("STRICT_SYNC_READ_ONLY").WithContext(params.Context).WithVault(params.Vault), msg.Type)
+		return
+	}
 
 	// 分批协议：totalBatches > 1 时归集到缓存，集齐后统一执行差量同步
 	// Batch protocol: accumulate into cache when totalBatches > 1, then run diff sync when all collected
@@ -232,6 +236,7 @@ func (h *FolderWSHandler) doFolderSync(c *pkgapp.WebsocketClient, params *dto.Fo
 						Ctime:            folder.Ctime,
 						Mtime:            folder.Mtime,
 						UpdatedTimestamp: folder.UpdatedTimestamp,
+						Revision:         computeTextRevision(folder.UpdatedTimestamp, folder.Mtime, ""),
 					},
 				})
 				needModifyCount++
@@ -266,7 +271,7 @@ func (h *FolderWSHandler) doFolderSync(c *pkgapp.WebsocketClient, params *dto.Fo
 				delete(cFoldersKeys, folder.PathHash)
 			}
 			// Full sync (LastTime == 0): only emit FolderSyncDelete for folders actually present on the client (#471)
-			if pullOnly || pushOnly || (c.ProtoVersion >= 2 && params.LastTime == 0 && !clientHas) {
+			if skipSyncTombstone(c.ProtoVersion, params.Context, pullOnly, pushOnly) || (c.ProtoVersion >= 2 && params.LastTime == 0 && !clientHas) {
 				continue
 			}
 			messageQueue = append(messageQueue, dto.WSQueuedMessage{
@@ -294,6 +299,7 @@ func (h *FolderWSHandler) doFolderSync(c *pkgapp.WebsocketClient, params *dto.Fo
 						Ctime:            folder.Ctime,
 						Mtime:            folder.Mtime,
 						UpdatedTimestamp: folder.UpdatedTimestamp,
+						Revision:         computeTextRevision(folder.UpdatedTimestamp, folder.Mtime, ""),
 					},
 				})
 				needModifyCount++
@@ -345,6 +351,7 @@ func (h *FolderWSHandler) doFolderSync(c *pkgapp.WebsocketClient, params *dto.Fo
 					Ctime:            newFolder.Ctime,
 					Mtime:            newFolder.Mtime,
 					UpdatedTimestamp: newFolder.UpdatedTimestamp,
+					Revision:         computeTextRevision(newFolder.UpdatedTimestamp, newFolder.Mtime, ""),
 				}
 				vaultName := params.Vault
 				safego.Go(h.App.Logger(), func() {
@@ -424,11 +431,13 @@ func (h *FolderWSHandler) FolderModify(c *pkgapp.WebsocketClient, msg *pkgapp.We
 		return
 	}
 
+	folderRev := computeTextRevision(folder.UpdatedTimestamp, folder.Mtime, "")
 	c.ToResponse(code.Success.WithData(dto.FolderModifyAckMessage{
 		LastTime:   folder.UpdatedTimestamp,
 		Path:       folder.Path,
 		PathHash:   folder.PathHash,
 		ClientOpID: params.ClientOpID,
+		Revision:   folderRev,
 	}).WithVault(params.Vault).WithContext(params.Context), string(FolderModifyAck))
 	c.BroadcastResponse(code.Success.WithData(
 		dto.FolderSyncModifyMessage{
@@ -437,6 +446,7 @@ func (h *FolderWSHandler) FolderModify(c *pkgapp.WebsocketClient, msg *pkgapp.We
 			Ctime:            folder.Ctime,
 			Mtime:            folder.Mtime,
 			UpdatedTimestamp: folder.UpdatedTimestamp,
+			Revision:         folderRev,
 		},
 	).WithVault(params.Vault), true, FolderSyncModify)
 }
@@ -467,6 +477,7 @@ func (h *FolderWSHandler) FolderDelete(c *pkgapp.WebsocketClient, msg *pkgapp.We
 		Path:       folder.Path,
 		PathHash:   folder.PathHash,
 		ClientOpID: params.ClientOpID,
+		Revision:   computeTombstoneRevision(folder.UpdatedTimestamp),
 	}).WithVault(params.Vault).WithContext(params.Context), string(FolderDeleteAck))
 	// 记录不存在或已删除（幂等重复删除）：只回 Ack，不广播，避免向其他设备重复下发删除
 	if folder.Unchanged {
@@ -506,11 +517,13 @@ func (h *FolderWSHandler) FolderRename(c *pkgapp.WebsocketClient, msg *pkgapp.We
 		return
 	}
 
+	folderRev := computeTextRevision(newFolder.UpdatedTimestamp, newFolder.Mtime, "")
 	c.ToResponse(code.Success.WithData(dto.FolderRenameAckMessage{
 		LastTime:   newFolder.UpdatedTimestamp,
 		Path:       newFolder.Path,
 		PathHash:   newFolder.PathHash,
 		ClientOpID: params.ClientOpID,
+		Revision:   folderRev,
 	}).WithVault(params.Vault).WithContext(params.Context), string(FolderRenameAck))
 
 	// 如果 oldFolder 为空，说明是新增文件夹
@@ -522,6 +535,7 @@ func (h *FolderWSHandler) FolderRename(c *pkgapp.WebsocketClient, msg *pkgapp.We
 				Ctime:            newFolder.Ctime,
 				Mtime:            newFolder.Mtime,
 				UpdatedTimestamp: newFolder.UpdatedTimestamp,
+				Revision:         folderRev,
 			},
 		).WithVault(params.Vault), true, FolderSyncModify)
 		return
@@ -535,5 +549,6 @@ func (h *FolderWSHandler) FolderRename(c *pkgapp.WebsocketClient, msg *pkgapp.We
 		OldPath:          oldFolder.Path,
 		OldPathHash:      oldFolder.PathHash,
 		UpdatedTimestamp: newFolder.UpdatedTimestamp,
+		Revision:         folderRev,
 	}).WithVault(params.Vault), true, FolderSyncRename)
 }

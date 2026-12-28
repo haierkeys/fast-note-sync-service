@@ -78,6 +78,10 @@ func LoadConfig(f string) (*AppConfig, string, error) {
 	if err := defaults.Set(c); err != nil {
 		return nil, realpath, errors.Wrap(err, "re-set default config failed")
 	}
+	if c.Server.EnableCommitProtocol == nil {
+		enabled := true
+		c.Server.EnableCommitProtocol = &enabled
+	}
 	c.OAuth.Normalize()
 	if err := c.OAuth.Validate(); err != nil {
 		return nil, realpath, errors.Wrap(err, "validate oauth config failed")

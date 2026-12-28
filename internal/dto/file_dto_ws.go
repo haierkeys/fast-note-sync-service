@@ -10,6 +10,7 @@ type FileSyncModifyMessage struct {
 	Ctime            int64  `json:"ctime" form:"ctime" example:"1700000000"`               // Creation timestamp // 创建时间戳
 	Mtime            int64  `json:"mtime" form:"mtime" example:"1700000000"`               // Modification timestamp // 修改时间戳
 	UpdatedTimestamp int64  `json:"lastTime" form:"updatedTimestamp" example:"1700000000"` // Record update timestamp // 记录更新时间戳
+	Revision         string `json:"revision,omitempty"`                                    // Authoritative canonical revision token // 权威规范版本号
 }
 
 // FileSyncEndMessage defines the message structure when file sync ends
@@ -51,6 +52,7 @@ type FileSyncMtimeMessage struct {
 	Ctime            int64  `json:"ctime" example:"1700000000"`                            // Creation timestamp // 创建时间戳
 	Mtime            int64  `json:"mtime" example:"1700000000"`                            // Modification timestamp // 修改时间戳
 	UpdatedTimestamp int64  `json:"lastTime" form:"updatedTimestamp" example:"1700000000"` // Record update timestamp // 记录更新时间戳
+	Revision         string `json:"revision,omitempty"`                                    // Authoritative canonical revision token // 权威规范版本号
 }
 
 // FileSyncDeleteMessage defines the message structure for file deletion during sync
@@ -73,6 +75,7 @@ type FileRenameAckMessage struct {
 	// ClientOpID opaque client operation identifier echoed back in matching ACK; optional
 	// ClientOpID 客户端操作 ID，在对应 ACK 中原样回显；可选字段
 	ClientOpID string `json:"clientOpId,omitempty"`
+	Revision   string `json:"revision,omitempty"`
 }
 
 // FileUploadAckMessage ack message for file upload complete, carries server timestamp and file path
@@ -84,6 +87,7 @@ type FileUploadAckMessage struct {
 	// ClientOpID opaque client operation identifier echoed back in matching ACK; optional
 	// ClientOpID 客户端操作 ID，在对应 ACK 中原样回显；可选字段
 	ClientOpID string `json:"clientOpId,omitempty"`
+	Revision   string `json:"revision,omitempty"`
 }
 
 // FileDeleteAckMessage file delete operation ACK, sent back to sender after server processes FileDelete
@@ -95,6 +99,7 @@ type FileDeleteAckMessage struct {
 	// ClientOpID opaque client operation identifier echoed back in matching ACK; optional
 	// ClientOpID 客户端操作 ID，在对应 ACK 中原样回显；可选字段
 	ClientOpID string `json:"clientOpId,omitempty"`
+	Revision   string `json:"revision,omitempty"`
 }
 
 // FileSyncRenameMessage message structure for file rename during sync
@@ -109,4 +114,5 @@ type FileSyncRenameMessage struct {
 	UpdatedTimestamp int64  `json:"lastTime" form:"updatedTimestamp" example:"1700000000"`      // Record update timestamp // 记录更新时间戳
 	OldPath          string `json:"oldPath" form:"oldPath" example:"OldImage.png"`              // Old path // 旧路径
 	OldPathHash      string `json:"oldPathHash" form:"oldPathHash" example:"ofhash456"`         // Old path hash // 旧路径哈希
+	Revision         string `json:"revision,omitempty"`                                         // Authoritative canonical revision token // 权威规范版本号
 }

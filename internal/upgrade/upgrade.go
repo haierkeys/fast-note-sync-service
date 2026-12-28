@@ -9,7 +9,6 @@ import (
 
 	"github.com/haierkeys/fast-note-sync-service/internal/config"
 	"github.com/haierkeys/fast-note-sync-service/internal/dao"
-	"github.com/haierkeys/fast-note-sync-service/internal/service"
 
 	"go.uber.org/zap"
 	"golang.org/x/mod/semver"
@@ -76,29 +75,39 @@ func NewMigrationManager(db *gorm.DB, logger *zap.Logger, version string, cfg, u
 	}
 }
 
+// PreAutoMigrateMigration is an optional interface implemented by file-level migrations
+// that must run before AutoMigrate opens or creates tenant database files.
+// PreAutoMigrateMigration 是文件级迁移可选实现的接口，用于在 AutoMigrate 打开/创建租户库之前执行。
+type PreAutoMigrateMigration interface {
+	PreAutoMigrate() bool
+}
+
+func isPreAutoMigrate(mig Migration) bool {
+	if pre, ok := mig.(PreAutoMigrateMigration); ok {
+		return pre.PreAutoMigrate()
+	}
+	return false
+}
+
 // Run 执行升级
 func (m *MigrationManager) Run(ctx context.Context) error {
 	m.logger.Info("Migration started")
 
-	// 初始化 Dao
+	// 初始化临时 Dao，并在退出时关闭由其打开的所有租户库连接防止 FD 泄漏。
+	// 注意：m.db 归调用方（如主服务）所有，退出前剥离 d.Db 以避免关闭调用方主库连接。
 	d := dao.New(m.db, ctx,
 		dao.WithConfig(m.config),
 		dao.WithUserDatabaseConfig(m.userConfig),
 		dao.WithLogger(m.logger),
 	)
+	defer func() {
+		d.Db = nil
+		if closeErr := d.CloseAll(); closeErr != nil {
+			m.logger.Warn("failed to close temporary upgrade dao connections", zap.Error(closeErr))
+		}
+	}()
 
-	// 使用提供的主配置和用户配置初始化 DBUtils
-	dbUtils := service.NewDBUtils(m.db, ctx,
-		dao.WithConfig(m.config),
-		dao.WithUserDatabaseConfig(m.userConfig),
-		dao.WithLogger(m.logger),
-	)
-	err := dbUtils.ExposeAutoMigrate()
-	if err != nil {
-		return fmt.Errorf("dbUtils.ExposeAutoMigrate: %w", err)
-	}
-
-	// 确保 schema_version 表存在
+	// 确保 schema_version 表存在（仅操作主库，不打开任何租户库文件）
 	if err := m.db.AutoMigrate(&SchemaVersion{}); err != nil {
 		return fmt.Errorf("failed to create schema_version table: %w", err)
 	}
@@ -122,28 +131,16 @@ func (m *MigrationManager) Run(ctx context.Context) error {
 
 	m.logger.Info("LastVersion", zap.String("lastVersion", lastVersion))
 
-	// 如果当前 version 与 config/lastVersion 一致，则跳过后续检查
-	// 这意味着在当前版本下已经运行过一次升级逻辑(无论是执行了还是跳过了)
-	// 避免每次重启都进行不必要的数据库查询或日志输出
 	runningVersion := m.version
 	if !strings.HasPrefix(runningVersion, "v") {
 		runningVersion = "v" + runningVersion
 	}
-	// 如果 runningVersion <= lastVersion，则跳过
-	// 意味着当前版本没有比上一次运行的版本更新，不需要执行升级检查
-	if semver.Compare(runningVersion, lastVersion) <= 0 {
-		m.logger.Info("skipping upgrade", zap.String("runningVersion", runningVersion), zap.String("lastVersion", lastVersion))
-		return nil
-	}
+	needsUpgrade := semver.Compare(runningVersion, lastVersion) > 0
 
-	// 执行所有未执行的升级
-	executed := 0
-	for _, migration := range m.migrations {
+	// Helper to execute a single migration if eligible
+	applyMigration := func(migration Migration) (bool, error) {
 		scriptVersion := migration.Version()
 
-		// [NEW] Prioritize matching against lastVersion
-		// 比较版本: 如果 migration.Version > lastVersion, 则跳过
-		// 先标准化 format
 		currentScriptVersion := scriptVersion
 		if !strings.HasPrefix(currentScriptVersion, "v") {
 			currentScriptVersion = "v" + currentScriptVersion
@@ -155,34 +152,42 @@ func (m *MigrationManager) Run(ctx context.Context) error {
 				m.logger.Info("skip migration <= lastVersion",
 					zap.String("scriptVersion", scriptVersion),
 					zap.String("lastVersion", lastVersion))
-				continue
+				return false, nil
 			}
 		}
 
 		// 检查是否已应用
 		if appliedVersions[scriptVersion] {
-			continue
+			return false, nil
 		}
 
 		m.logger.Info("applying migration",
 			zap.String("scriptVersion", migration.Version()),
 			zap.String("desc", migration.Description()))
 
+		dbPath := ""
+		dbType := ""
+		effectiveCfg := m.config
+		if m.userConfig != nil && m.userConfig.Type != "" {
+			effectiveCfg = m.userConfig
+		}
+		if effectiveCfg != nil {
+			dbPath = effectiveCfg.Path
+			dbType = effectiveCfg.Type
+		}
+
 		// 在事务中执行升级
 		if err := m.db.Transaction(func(tx *gorm.DB) error {
-			// 创建迁移上下文
 			mc := &MigrationContext{
 				Logger:       m.logger,
-				DatabasePath: m.config.Path,
-				DatabaseType: m.config.Type,
+				DatabasePath: dbPath,
+				DatabaseType: dbType,
 				Dao:          d,
 			}
-			// 执行升级脚本
-			if err := migration.Up(tx, context.Background(), mc); err != nil {
+			if err := migration.Up(tx, ctx, mc); err != nil {
 				return fmt.Errorf("migration failed: %w", err)
 			}
 
-			// 记录版本
 			record := &SchemaVersion{
 				Version:     migration.Version(),
 				Description: migration.Description(),
@@ -194,11 +199,55 @@ func (m *MigrationManager) Run(ctx context.Context) error {
 
 			return nil
 		}); err != nil {
-			return fmt.Errorf("failed to apply migration %s: %w", migration.Version(), err)
+			return false, fmt.Errorf("failed to apply migration %s: %w", migration.Version(), err)
 		}
 
+		appliedVersions[scriptVersion] = true
 		m.logger.Info("migration applied successfully", zap.String("scriptVersion", migration.Version()))
-		executed++
+		return true, nil
+	}
+
+	executed := 0
+
+	// 1. 先执行文件级重命名等 PreAutoMigrate 迁移，避免 AutoMigrate 提前创建或打开目标文件导致冲突/覆盖
+	if needsUpgrade {
+		for _, migration := range m.migrations {
+			if !isPreAutoMigrate(migration) {
+				continue
+			}
+			ran, err := applyMigration(migration)
+			if err != nil {
+				return err
+			}
+			if ran {
+				executed++
+			}
+		}
+	}
+
+	// 2. 执行全库 AutoMigrate（等价于 ExposeAutoMigrate，复用同一个临时 Dao 以便统一释放连接）
+	if err := m.autoMigrateAll(d); err != nil {
+		return fmt.Errorf("autoMigrateAll: %w", err)
+	}
+
+	// 如果 runningVersion <= lastVersion，则跳过其余版本化迁移
+	if !needsUpgrade {
+		m.logger.Info("skipping upgrade", zap.String("runningVersion", runningVersion), zap.String("lastVersion", lastVersion))
+		return nil
+	}
+
+	// 3. 执行所有其余数据库级迁移
+	for _, migration := range m.migrations {
+		if isPreAutoMigrate(migration) {
+			continue
+		}
+		ran, err := applyMigration(migration)
+		if err != nil {
+			return err
+		}
+		if ran {
+			executed++
+		}
 	}
 
 	if executed == 0 {
@@ -216,6 +265,24 @@ func (m *MigrationManager) Run(ctx context.Context) error {
 		m.logger.Info("save lastVersion success", zap.String("ver", m.version))
 	}
 
+	return nil
+}
+
+// autoMigrateAll performs AutoMigrate for the main User table and all user tenant databases
+// using the shared temporary Dao so all opened connections are properly closed on exit.
+func (m *MigrationManager) autoMigrateAll(d *dao.Dao) error {
+	if err := d.AutoMigrate(0, "User"); err != nil {
+		return err
+	}
+	uids, err := d.GetAllUserUIDs()
+	if err != nil {
+		return err
+	}
+	for _, uid := range uids {
+		if err := d.AutoMigrate(uid, ""); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 

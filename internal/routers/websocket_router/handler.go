@@ -364,3 +364,9 @@ func isNetworkClosedError(err error) bool {
 		strings.Contains(msg, "broken pipe") ||
 		err == context.Canceled
 }
+
+// A v3 client precommits local changes and pulls the remaining remote changes.
+// Confirmed mirror pulls handle removals separately from ordinary sync.
+func skipSyncTombstone(version int, context string, pullOnly, pushOnly bool) bool {
+	return pushOnly || (pullOnly && (version < 3 || strings.HasPrefix(context, "mirror-v1-pull:")))
+}

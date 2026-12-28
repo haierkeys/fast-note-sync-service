@@ -11,6 +11,7 @@ import (
 	"github.com/haierkeys/fast-note-sync-service/pkg/convert"
 	"github.com/haierkeys/fast-note-sync-service/pkg/logger"
 	"github.com/haierkeys/fast-note-sync-service/pkg/safego"
+	"github.com/haierkeys/fast-note-sync-service/pkg/util"
 	"go.uber.org/zap"
 )
 
@@ -79,11 +80,13 @@ func (h *SettingWSHandler) SettingModify(c *pkgapp.WebsocketClient, msg *pkgapp.
 			return
 		}
 
+		settingRev := computeTextRevision(setting.UpdatedTimestamp, setting.Mtime, setting.Content)
 		c.ToResponse(code.Success.WithData(dto.SettingModifyAckMessage{
 			LastTime:   setting.UpdatedTimestamp,
 			Path:       setting.Path,
 			PathHash:   setting.PathHash,
 			ClientOpID: params.ClientOpID,
+			Revision:   settingRev,
 		}).WithVault(params.Vault).WithContext(params.Context), string(SettingModifyAck))
 		c.BroadcastResponse(code.Success.WithData(
 			dto.SettingSyncModifyMessage{
@@ -95,6 +98,7 @@ func (h *SettingWSHandler) SettingModify(c *pkgapp.WebsocketClient, msg *pkgapp.
 				Ctime:            setting.Ctime,
 				Mtime:            setting.Mtime,
 				UpdatedTimestamp: setting.UpdatedTimestamp,
+				Revision:         settingRev,
 			},
 		).WithVault(params.Vault), true, SettingSyncModify)
 		return
@@ -114,19 +118,25 @@ func (h *SettingWSHandler) SettingModify(c *pkgapp.WebsocketClient, msg *pkgapp.
 			Path:       settingCheck.Path,
 			PathHash:   settingCheck.PathHash,
 			ClientOpID: params.ClientOpID,
+			Revision:   computeTextRevision(settingCheck.UpdatedTimestamp, settingCheck.Mtime, settingCheck.Content),
 		}).WithVault(params.Vault).WithContext(params.Context), string(SettingModifyAck))
 		return
 	default:
 		// Use server's settingCheck.UpdatedTimestamp rather than client's params.Mtime
 		lastTime := params.Mtime
+		var settingRev string
 		if settingCheck != nil {
 			lastTime = settingCheck.UpdatedTimestamp
+			if checkParams.Mtime <= settingCheck.Mtime {
+				settingRev = computeTextRevision(settingCheck.UpdatedTimestamp, settingCheck.Mtime, settingCheck.Content)
+			}
 		}
 		c.ToResponse(code.SuccessNoUpdate.WithData(dto.SettingModifyAckMessage{
 			LastTime:   lastTime,
 			Path:       params.Path,
 			PathHash:   params.PathHash,
 			ClientOpID: params.ClientOpID,
+			Revision:   settingRev,
 		}).WithVault(params.Vault).WithContext(params.Context), string(SettingModifyAck))
 		return
 	}
@@ -193,6 +203,7 @@ func (h *SettingWSHandler) SettingModifyCheck(c *pkgapp.WebsocketClient, msg *pk
 				Ctime:            settingCheck.Ctime,
 				Mtime:            settingCheck.Mtime,
 				UpdatedTimestamp: settingCheck.UpdatedTimestamp,
+				Revision:         computeTextRevision(settingCheck.UpdatedTimestamp, settingCheck.Mtime, settingCheck.Content),
 			},
 		)), SettingSyncMtime)
 		return
@@ -230,11 +241,13 @@ func (h *SettingWSHandler) SettingDelete(c *pkgapp.WebsocketClient, msg *pkgapp.
 		return
 	}
 
+	settingDelRev := computeTombstoneRevision(setting.UpdatedTimestamp)
 	c.ToResponse(code.Success.WithData(dto.SettingDeleteAckMessage{
 		LastTime:   setting.UpdatedTimestamp,
 		Path:       setting.Path,
 		PathHash:   setting.PathHash,
 		ClientOpID: params.ClientOpID,
+		Revision:   settingDelRev,
 	}).WithVault(params.Vault).WithContext(params.Context), string(SettingDeleteAck))
 	// 记录不存在或已删除（幂等重复删除）：只回 Ack，不广播，避免向其他设备重复下发删除
 	if setting.Unchanged {
@@ -247,6 +260,7 @@ func (h *SettingWSHandler) SettingDelete(c *pkgapp.WebsocketClient, msg *pkgapp.
 			Ctime:            setting.Ctime,
 			Mtime:            setting.Mtime,
 			UpdatedTimestamp: setting.UpdatedTimestamp,
+			Revision:         settingDelRev,
 		},
 	).WithVault(params.Vault), true, SettingSyncDelete)
 }
@@ -258,6 +272,10 @@ func (h *SettingWSHandler) SettingSync(c *pkgapp.WebsocketClient, msg *pkgapp.We
 	valid, errs := c.BindAndValidWithAction(msg.Type, msg.Data, params)
 	if !valid {
 		h.respondErrorWithData(c, code.ErrorInvalidParams.WithDetails(errs.ErrorsToString()), errs, errs.MapsToString(), "websocket_router.setting.SettingSync.BindAndValid", msg)
+		return
+	}
+	if cfg := h.App.Config(); cfg != nil && cfg.Server.RequireResourceCommit && len(params.DelSettings) > 0 {
+		c.ToResponse(code.ErrorInvalidParams.WithDetails("STRICT_SYNC_READ_ONLY").WithContext(params.Context).WithVault(params.Vault), msg.Type)
 		return
 	}
 
@@ -340,7 +358,11 @@ func (h *SettingWSHandler) doSettingSync(c *pkgapp.WebsocketClient, params *dto.
 
 	pkgapp.NoteModifyLog(c.TraceID, c.User.UID, "SettingSync", "", params.Vault)
 
-	if _, err := h.App.VaultService.GetOrCreate(ctx, c.User.UID, params.Vault); err != nil {
+	resolveVault := h.App.VaultService.GetOrCreate
+	if cfg := h.App.Config(); cfg != nil && cfg.Server.RequireResourceCommit {
+		resolveVault = h.App.VaultService.GetByName
+	}
+	if _, err := resolveVault(ctx, c.User.UID, params.Vault); err != nil {
 		h.respondErrorWithMeta(c, code.ErrorVaultNotFound, err, "Sync.ResolveVault", SettingReceiveSync, params.Vault, params.Context, "")
 		return
 	}
@@ -420,6 +442,7 @@ func (h *SettingWSHandler) doSettingSync(c *pkgapp.WebsocketClient, params *dto.
 						Ctime:            setting.Ctime,
 						Mtime:            setting.Mtime,
 						UpdatedTimestamp: setting.UpdatedTimestamp,
+						Revision:         computeTombstoneRevision(setting.UpdatedTimestamp),
 					}
 					vaultName := params.Vault
 					safego.Go(h.App.Logger(), func() {
@@ -465,6 +488,7 @@ func (h *SettingWSHandler) doSettingSync(c *pkgapp.WebsocketClient, params *dto.
 						Ctime:            setting.Ctime,
 						Mtime:            setting.Mtime,
 						UpdatedTimestamp: setting.UpdatedTimestamp,
+						Revision:         computeTextRevision(setting.UpdatedTimestamp, setting.Mtime, setting.Content),
 					},
 				})
 				needModifyCount++
@@ -497,13 +521,15 @@ func (h *SettingWSHandler) doSettingSync(c *pkgapp.WebsocketClient, params *dto.
 					Ctime:            s.Ctime,
 					Mtime:            s.Mtime,
 					UpdatedTimestamp: s.UpdatedTimestamp,
+					Revision:         computeTombstoneRevision(s.UpdatedTimestamp),
 				},
 			})
 			needDeleteCount++
 		} else {
 			if cSetting, ok := cSettings[s.PathHash]; ok {
 				delete(cSettingsKeys, s.PathHash)
-				if s.ContentHash == cSetting.ContentHash && s.Mtime == cSetting.Mtime {
+				sameContent := util.SettingHashMatches(s.ContentHash, s.Content, cSetting.ContentHash)
+				if sameContent && s.Mtime == cSetting.Mtime {
 					continue
 				}
 				// 强制覆盖连接端
@@ -520,12 +546,13 @@ func (h *SettingWSHandler) doSettingSync(c *pkgapp.WebsocketClient, params *dto.
 							Ctime:            s.Ctime,
 							Mtime:            s.Mtime,
 							UpdatedTimestamp: s.UpdatedTimestamp,
+							Revision:         computeTextRevision(s.UpdatedTimestamp, s.Mtime, s.Content),
 						},
 					})
 					needModifyCount++
 					continue
 				}
-				if s.ContentHash != cSetting.ContentHash {
+				if !sameContent {
 					if s.Mtime >= cSetting.Mtime {
 						messageQueue = append(messageQueue, dto.WSQueuedMessage{
 							Context: params.Context,
@@ -539,6 +566,7 @@ func (h *SettingWSHandler) doSettingSync(c *pkgapp.WebsocketClient, params *dto.
 								Ctime:            s.Ctime,
 								Mtime:            s.Mtime,
 								UpdatedTimestamp: s.UpdatedTimestamp,
+								Revision:         computeTextRevision(s.UpdatedTimestamp, s.Mtime, s.Content),
 							},
 						})
 						needModifyCount++
@@ -568,6 +596,7 @@ func (h *SettingWSHandler) doSettingSync(c *pkgapp.WebsocketClient, params *dto.
 							Ctime:            s.Ctime,
 							Mtime:            s.Mtime,
 							UpdatedTimestamp: s.UpdatedTimestamp,
+							Revision:         computeTextRevision(s.UpdatedTimestamp, s.Mtime, s.Content),
 						},
 					})
 					needSyncMtimeCount++
@@ -585,6 +614,7 @@ func (h *SettingWSHandler) doSettingSync(c *pkgapp.WebsocketClient, params *dto.
 						Ctime:            s.Ctime,
 						Mtime:            s.Mtime,
 						UpdatedTimestamp: s.UpdatedTimestamp,
+						Revision:         computeTextRevision(s.UpdatedTimestamp, s.Mtime, s.Content),
 					},
 				})
 				needModifyCount++
@@ -724,6 +754,7 @@ func (h *SettingWSHandler) SettingRePush(c *pkgapp.WebsocketClient, msg *pkgapp.
 				Ctime:            setting.Ctime,
 				Mtime:            setting.Mtime,
 				UpdatedTimestamp: setting.UpdatedTimestamp,
+				Revision:         computeTextRevision(setting.UpdatedTimestamp, setting.Mtime, setting.Content),
 			},
 		).WithVault(params.Vault), SettingSyncModify)
 	} else {
