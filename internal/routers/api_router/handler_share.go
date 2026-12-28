@@ -16,6 +16,7 @@ import (
 	"github.com/haierkeys/fast-note-sync-service/internal/middleware"
 	pkgapp "github.com/haierkeys/fast-note-sync-service/pkg/app"
 	"github.com/haierkeys/fast-note-sync-service/pkg/code"
+	"github.com/haierkeys/fast-note-sync-service/pkg/util"
 	"go.uber.org/zap"
 )
 
@@ -266,6 +267,25 @@ func (h *ShareHandler) Cancel(c *gin.Context) {
 
 	var err error
 	if params.ID > 0 {
+		// 受限令牌：按 ID 撤销时请求里的 vault 不可信（ID 与 vault 可不一致），
+		// 必须按分享记录实际所属的库对照白名单（#458）
+		// Restricted token: when cancelling by ID the request vault is not trustworthy
+		// (ID and vault may not match), so check the share's actual vault against the allowlist (#458)
+		if allowedVaults := tokenVaults(c); allowedVaults != "" {
+			shareVault, err := h.App.ShareService.GetShareVaultName(ctx, uid, params.ID)
+			if err != nil {
+				if cObj, ok := err.(*code.Code); ok {
+					response.ToResponse(cObj)
+				} else {
+					response.ToResponse(code.Failed.WithDetails(err.Error()))
+				}
+				return
+			}
+			if !util.VerifyVaultAccess(allowedVaults, shareVault) {
+				response.ToResponse(code.ErrorAuthTokenScopeRestricted.WithDetails("Vault access restricted: " + shareVault))
+				return
+			}
+		}
 		err = h.App.ShareService.StopShare(ctx, uid, params.ID)
 	} else if params.Vault != "" && params.PathHash != "" {
 		err = h.App.ShareService.StopShareByPath(ctx, uid, params.Vault, params.PathHash)
@@ -388,7 +408,10 @@ func (h *ShareHandler) List(c *gin.Context) {
 	ctx := c.Request.Context()
 	pager := pkgapp.NewPager(c)
 
-	items, count, err := h.App.ShareService.ListShares(ctx, uid, params.SortBy, params.SortOrder, pager)
+	// 受限令牌：把令牌的笔记库白名单传给服务层过滤，其它库的分享不返回（#458）
+	// Restricted token: pass the token's vault allowlist to the service layer so
+	// shares of other vaults are filtered out (#458)
+	items, count, err := h.App.ShareService.ListShares(ctx, uid, params.SortBy, params.SortOrder, pager, tokenVaults(c))
 	if err != nil {
 		response.ToResponse(code.Failed.WithDetails(err.Error()))
 		return
