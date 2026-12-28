@@ -2744,6 +2744,13 @@ const docTemplate = `{
                         "in": "query"
                     },
                     {
+                        "type": "integer",
+                        "example": 7,
+                        "description": "Expected revision for conditional writes (optional); omit for a legacy unconditional write // 条件写入所需的期望版本号（可选），省略即为旧式无条件写入",
+                        "name": "revision",
+                        "in": "query"
+                    },
+                    {
                         "type": "string",
                         "example": "MyVault",
                         "description": "Vault name // 保险库名称",
@@ -6654,6 +6661,11 @@ const docTemplate = `{
                     "type": "string",
                     "example": "hash123"
                 },
+                "revision": {
+                    "description": "Expected revision for conditional writes (optional); omit for a legacy unconditional write // 条件写入所需的期望版本号（可选），省略即为旧式无条件写入",
+                    "type": "integer",
+                    "example": 7
+                },
                 "vault": {
                     "description": "Vault name // 保险库名称",
                     "type": "string",
@@ -6711,6 +6723,10 @@ const docTemplate = `{
                 "pathHash": {
                     "description": "Path hash // 路径哈希",
                     "type": "string"
+                },
+                "revision": {
+                    "description": "Concurrency revision for conditional writes // 条件写入使用的版本号",
+                    "type": "integer"
                 },
                 "size": {
                     "description": "Note size // 笔记大小",
@@ -6864,6 +6880,11 @@ const docTemplate = `{
                     "type": "integer",
                     "example": 1700000000
                 },
+                "isConflictResolved": {
+                    "description": "Marks if conflict is resolved manually // 标记是否为手动解决冲突",
+                    "type": "boolean",
+                    "example": false
+                },
                 "mtime": {
                     "description": "Modification timestamp // 修改时间戳",
                     "type": "integer",
@@ -6878,6 +6899,11 @@ const docTemplate = `{
                     "description": "Path hash // 路径哈希",
                     "type": "string",
                     "example": "hash123"
+                },
+                "revision": {
+                    "description": "Expected revision for conditional writes (optional); omit for a legacy unconditional write // 条件写入所需的期望版本号（可选），省略即为旧式无条件写入",
+                    "type": "integer",
+                    "example": 7
                 },
                 "vault": {
                     "description": "Vault name // 保险库名称",
@@ -6929,6 +6955,10 @@ const docTemplate = `{
                     "description": "Path hash // 路径哈希",
                     "type": "string"
                 },
+                "revision": {
+                    "description": "Concurrency revision for conditional writes // 条件写入使用的版本号",
+                    "type": "integer"
+                },
                 "size": {
                     "description": "Note size // 笔记大小",
                     "type": "integer"
@@ -6970,6 +7000,11 @@ const docTemplate = `{
                         "old_tag"
                     ]
                 },
+                "revision": {
+                    "description": "Expected revision for conditional writes (optional); omit for a legacy unconditional write // 条件写入所需的期望版本号（可选），省略即为旧式无条件写入",
+                    "type": "integer",
+                    "example": 7
+                },
                 "updates": {
                     "description": "Fields to update // 待更新字段",
                     "type": "object",
@@ -7009,6 +7044,11 @@ const docTemplate = `{
                     "description": "Path hash // 路径哈希",
                     "type": "string",
                     "example": "hash123"
+                },
+                "revision": {
+                    "description": "Expected revision for conditional writes (optional); omit for a legacy unconditional write // 条件写入所需的期望版本号（可选），省略即为旧式无条件写入",
+                    "type": "integer",
+                    "example": 7
                 },
                 "vault": {
                     "description": "Vault name // 保险库名称",
@@ -7073,6 +7113,11 @@ const docTemplate = `{
                     "type": "string",
                     "example": "nhash123"
                 },
+                "revision": {
+                    "description": "Expected revision for conditional writes (optional); omit for a legacy unconditional write // 条件写入所需的期望版本号（可选），省略即为旧式无条件写入",
+                    "type": "integer",
+                    "example": 7
+                },
                 "vault": {
                     "description": "Vault name // 保险库名称",
                     "type": "string",
@@ -7123,6 +7168,11 @@ const docTemplate = `{
                     "type": "string",
                     "example": "new text"
                 },
+                "revision": {
+                    "description": "Expected revision for conditional writes (optional); omit for a legacy unconditional write // 条件写入所需的期望版本号（可选），省略即为旧式无条件写入",
+                    "type": "integer",
+                    "example": 7
+                },
                 "vault": {
                     "description": "Vault name // 保险库名称",
                     "type": "string",
@@ -7163,6 +7213,11 @@ const docTemplate = `{
                     "description": "Path hash // 路径哈希",
                     "type": "string",
                     "example": "hash123"
+                },
+                "revision": {
+                    "description": "Expected revision for conditional writes (optional); omit for a legacy unconditional write // 条件写入所需的期望版本号（可选），省略即为旧式无条件写入",
+                    "type": "integer",
+                    "example": 7
                 },
                 "vault": {
                     "description": "Vault name // 保险库名称",
@@ -7211,6 +7266,10 @@ const docTemplate = `{
                 "pathHash": {
                     "description": "Path hash // 路径哈希",
                     "type": "string"
+                },
+                "revision": {
+                    "description": "Concurrency revision for conditional writes // 条件写入使用的版本号",
+                    "type": "integer"
                 },
                 "updatedAt": {
                     "description": "Updated at time // 更新时间"

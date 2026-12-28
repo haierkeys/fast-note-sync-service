@@ -54,6 +54,7 @@ CREATE TABLE "note" (
     "content_last_snapshot" text NOT NULL DEFAULT '',
     "content_last_snapshot_hash" text NOT NULL DEFAULT '',
     "version" integer DEFAULT 0,
+    "rev" integer NOT NULL DEFAULT 0,
     "client_name" text NOT NULL DEFAULT '',
     "client_type" text NOT NULL DEFAULT '',
     "client_version" text NOT NULL DEFAULT '',
