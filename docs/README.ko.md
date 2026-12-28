@@ -216,6 +216,8 @@ docker compose up -d
 
 전체 구성 예 보기: [config/config.yaml](https://github.com/haierkeys/fast-note-sync-service/blob/master/config/config.yaml)
 
+배포 및 운영 가이드: [구성 참고](runbook/configuration.en.md) · [역방향 프록시와 사설 네트워크 접근](runbook/reverse-proxy.en.md) · [업그레이드 가이드](runbook/upgrade.en.md) · [문제 해결](runbook/troubleshooting.en.md)
+
 ## 🌐 Nginx 역방향 프록시 예
 
 전체 구성 예 보기: [https-nginx-example.conf](https://github.com/haierkeys/fast-note-sync-service/blob/master/scripts/https-nginx-example.conf)

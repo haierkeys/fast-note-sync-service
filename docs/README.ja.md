@@ -216,6 +216,8 @@ docker compose up -d
 
 完全な設定例を表示：[config/config.yaml](https://github.com/haierkeys/fast-note-sync-service/blob/master/config/config.yaml)
 
+デプロイ・運用ガイド：[設定リファレンス](runbook/configuration.en.md) · [リバースプロキシとプライベートネットワークアクセス](runbook/reverse-proxy.en.md) · [アップグレードガイド](runbook/upgrade.en.md) · [トラブルシューティング](runbook/troubleshooting.en.md)
+
 ## 🌐 Nginx リバースプロキシ設定例
 
 完全な設定例を表示：[https-nginx-example.conf](https://github.com/haierkeys/fast-note-sync-service/blob/master/scripts/https-nginx-example.conf)
