@@ -381,11 +381,7 @@ func initScheduler(s *Server) {
 // initLoggerWithConfig initializes logger (using injected config)
 // initLoggerWithConfig 初始化日志器（使用注入的配置）
 func initLoggerWithConfig(s *Server, cfg *internalApp.AppConfig) error {
-	lg, err := logger.NewLogger(logger.Config{
-		Level:      cfg.Log.Level,
-		File:       cfg.Log.File,
-		Production: cfg.Log.Production,
-	})
+	lg, err := logger.NewLogger(cfg.Log.ToLoggerConfig())
 	if err != nil {
 		return fmt.Errorf("failed to init logger: %w", err)
 	}

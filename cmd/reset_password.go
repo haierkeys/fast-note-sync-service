@@ -58,11 +58,7 @@ func init() {
 
 			// Initialize logger
 			// 初始化日志
-			lg, err := logger.NewLogger(logger.Config{
-				Level:      appConfig.Log.Level,
-				File:       appConfig.Log.File,
-				Production: appConfig.Log.Production,
-			})
+			lg, err := logger.NewLogger(appConfig.Log.ToLoggerConfig())
 			if err != nil {
 				bootstrapLogger.Error("failed to init logger", zap.Error(err))
 				os.Exit(1)

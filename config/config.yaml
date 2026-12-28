@@ -325,6 +325,18 @@ log:
   # 是否为生产环境 (开启后使用 JSON 格式输出)
   # Whether this is a production environment (uses JSON output if true)
   production: true
+  # 单个日志文件大小上限（MB），0 表示禁用轮转
+  # Maximum log file size in MB (0 disables rotation)
+  max-size: 20
+  # 轮转备份文件数量上限，0 表示不限数量
+  # Maximum number of rotated files to keep (0 means no count limit)
+  max-backups: 5
+  # 轮转备份文件保留天数，0 表示不限天数
+  # Maximum age of rotated files in days (0 means no age limit)
+  max-age: 30
+  # 是否使用 gzip 压缩轮转备份文件
+  # Whether to compress rotated files with gzip
+  compress: true
 
 user:
   # Enable local username/email + password login (default: true). Restart after changing.

@@ -2,12 +2,29 @@ services:
   fast-note-sync-service:
     image: haierkeys/fast-note-sync-service:latest
     container_name: fast-note-sync-service
+    restart: unless-stopped
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "20m"
+        max-file: "3"
+    # Optional for a VPS with 1–2 GB RAM / 小内存 VPS 可选配置
+    # mem_limit: 512m
+    # environment:
+    #   - GOMEMLIMIT=384MiB
+    #   - LOG_CONSOLE_FILE_ENABLED=false  # Skip c.log / 避免重复写入控制台日志
     ports:
+      # For a proxy on the host, use this mapping instead of "9000:9000".
+      # 使用宿主机反向代理时，用此映射替换 "9000:9000"。
+      # - "127.0.0.1:9000:9000"
       - "9000:9000"
       - "9001:9001"
     volumes:
       - /data/fast-note-sync/storage/:/fast-note-sync/storage/
       - /data/fast-note-sync/config/:/fast-note-sync/config/
     networks:
-      - app-network  # 与 image-api 在同一网络1
+      - app-network
 
+networks:
+  app-network:
+    driver: bridge

@@ -27,6 +27,7 @@ import (
 
 	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
+	"gopkg.in/natefinch/lumberjack.v2"
 )
 
 type Config struct {
@@ -39,6 +40,11 @@ type Config struct {
 
 	// Production enables json output.
 	Production bool `yaml:"production"`
+
+	MaxSize    int  `yaml:"max-size"`    // MB per file. Non-positive values disable rotation.
+	MaxBackups int  `yaml:"max-backups"` // Maximum number of backups (0 = unlimited).
+	MaxAge     int  `yaml:"max-age"`     // Maximum backup age in days (0 = unlimited).
+	Compress   bool `yaml:"compress"`    // Compress rotated files with gzip.
 }
 
 var (
@@ -51,43 +57,55 @@ var (
 )
 
 func NewLogger(lc Config) (*zap.Logger, error) {
-
-	if !fileurl.IsExist(lc.File) {
-		fileurl.CreatePath(lc.File, os.ModePerm)
-	}
-
 	lvl, err := zapcore.ParseLevel(lc.Level)
 	if err != nil {
 		return nil, fmt.Errorf("invalid log level: %w", err)
 	}
 
+	consoleCore := zapcore.NewCore(zapcore.NewConsoleEncoder(zap.NewDevelopmentEncoderConfig()), stderr, lvl)
+	lf := lc.File
+	if len(lf) == 0 {
+		return zap.New(consoleCore), nil
+	}
+	if err := fileurl.CreatePath(lf, os.ModePerm); err != nil {
+		return nil, err
+	}
+
 	var fileOut zapcore.WriteSyncer
-	if lf := lc.File; len(lf) > 0 {
+	if lc.MaxSize > 0 {
+		// Lumberjack opens files lazily. Report invalid paths during startup.
+		// Lumberjack 首次写入时才打开文件，启动时先检查路径。
+		f, err := os.OpenFile(lf, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
+		if err != nil {
+			return nil, fmt.Errorf("open log file: %w", err)
+		}
+		if err := f.Close(); err != nil {
+			return nil, fmt.Errorf("close log file: %w", err)
+		}
+		fileOut = zapcore.AddSync(&lumberjack.Logger{
+			Filename:   lf,
+			MaxSize:    lc.MaxSize,
+			MaxBackups: max(0, lc.MaxBackups),
+			MaxAge:     max(0, lc.MaxAge),
+			Compress:   lc.Compress,
+			LocalTime:  true,
+		})
+	} else {
 		f, _, err := zap.Open(lf)
 		if err != nil {
 			return nil, fmt.Errorf("open log file: %w", err)
 		}
 		fileOut = zapcore.Lock(f)
-
-		var fileEncoder zapcore.Encoder
-		if lc.Production {
-			fileEncoder = zapcore.NewJSONEncoder(zap.NewProductionEncoderConfig())
-		} else {
-			fileEncoder = zapcore.NewConsoleEncoder(zap.NewDevelopmentEncoderConfig())
-		}
-
-		consoleEncoder := zapcore.NewConsoleEncoder(zap.NewDevelopmentEncoderConfig())
-
-		consoleCore := zapcore.NewCore(consoleEncoder, zapcore.NewMultiWriteSyncer(zapcore.AddSync(stderr)), lvl)
-		fileCore := zapcore.NewCore(fileEncoder, zapcore.NewMultiWriteSyncer(zapcore.AddSync(fileOut)), lvl)
-
-		// Use zapcore.NewTee to merge two Cores
-		// 使用 zapcore.NewTee 合并两个 Core
-		return zap.New(zapcore.NewTee(consoleCore, fileCore)), nil
-
-	} else {
-		return zap.New(zapcore.NewCore(zapcore.NewConsoleEncoder(zap.NewDevelopmentEncoderConfig()), stderr, lvl)), nil
 	}
+
+	var fileEncoder zapcore.Encoder
+	if lc.Production {
+		fileEncoder = zapcore.NewJSONEncoder(zap.NewProductionEncoderConfig())
+	} else {
+		fileEncoder = zapcore.NewConsoleEncoder(zap.NewDevelopmentEncoderConfig())
+	}
+	fileCore := zapcore.NewCore(fileEncoder, fileOut, lvl)
+	return zap.New(zapcore.NewTee(consoleCore, fileCore)), nil
 }
 
 // L is a global logger.
