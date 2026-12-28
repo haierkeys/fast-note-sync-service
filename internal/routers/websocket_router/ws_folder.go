@@ -283,10 +283,24 @@ func (h *FolderWSHandler) doFolderSync(c *pkgapp.WebsocketClient, params *dto.Fo
 		for pathHash := range cFoldersKeys {
 			folder := cFolders[pathHash]
 
+			// Tombstone gate: stale client reports must not revive server-deleted folders;
+			// matching notes/files, reports with mtime after deletion (within tolerance) are
+			// treated as re-creations and allowed through. On lookup error, skip conservatively:
+			// a missed folder can be repaired in a later sync, whereas a wrong allow-through
+			// resurrects the tombstone and broadcasts it to every device.
 			// 墓碑闸门：服务端已删除的目录不得被客户端陈旧上报复活
 			// （客户端快照失效后的全量重报会把删除顶回来，是复活拉锯的主要目录通道）；
 			// 与笔记/文件同一规则，mtime 晚于删除时刻（含容差）的上报视为重新创建，放行。
-			if stale, err := folderSvc.IsStaleRevive(ctx, uid, params.Vault, folder.PathHash, folder.Mtime); err == nil && stale {
+			// 查询出错时同样保守跳过：漏报目录可由后续同步补上，错误放行则会把墓碑翻回 create 并广播到所有设备。
+			stale, err := folderSvc.IsStaleRevive(ctx, uid, params.Vault, folder.PathHash, folder.Mtime)
+			if err != nil {
+				h.App.Logger().Warn("websocket_router.folder.FolderSync.IsStaleRevive failed, skip folder",
+					zap.String(logpkg.FieldTraceID, c.TraceID),
+					zap.String(logpkg.FieldPath, folder.Path),
+					zap.Error(err))
+				continue
+			}
+			if stale {
 				h.App.Logger().Debug("websocket_router.folder.FolderSync.skipDeletedFolder",
 					zap.String(logpkg.FieldTraceID, c.TraceID),
 					zap.String(logpkg.FieldPath, folder.Path))
