@@ -140,8 +140,8 @@ func (r *noteTagRepository) RebuildForVault(ctx context.Context, vaultID, uid in
 		return 0, err
 	}
 	var notes []*model.Note
-	if err := d.WithContext(ctx).Select("id", "path", "content", "vault_id", "uid").
-		Where("vault_id = ? AND uid = ? AND action <> ?", vaultID, uid, "delete").
+	if err := d.WithContext(ctx).Select("id", "content").
+		Where("vault_id = ? AND action <> ?", vaultID, "delete").
 		Find(&notes).Error; err != nil {
 		return 0, err
 	}
@@ -150,7 +150,13 @@ func (r *noteTagRepository) RebuildForVault(ctx context.Context, vaultID, uid in
 	}
 	written := 0
 	for _, n := range notes {
-		tags, source := ExtractTags(n.Content)
+		// Note bodies live in files; the column only holds bodies not yet moved to one.
+		// 笔记正文存于文件；数据库列仅保留尚未迁移到文件的正文。
+		content, exists, err := r.dao.LoadContentFromFile(r.dao.GetNoteFolderPath(uid, n.ID), "content.txt")
+		if err != nil || !exists {
+			content = n.Content
+		}
+		tags, source := ExtractTags(content)
 		if len(tags) == 0 {
 			continue
 		}
