@@ -271,6 +271,8 @@ func (h *MCPHandler) HandleMessage(c *gin.Context) {
 // 缓冲响应，若 body 表明会话无效/已终止，则改为返回 JSON-RPC 错误，让符合规范的
 // MCP 客户端可以重新 initialize 并重试。GET/DELETE 请求保持原始 404 语义。
 func (h *MCPHandler) HandleStreamableHTTP(c *gin.Context) {
+	c.Header("X-Accel-Buffering", "no")
+
 	uid := pkgapp.GetUID(c)
 	// Pre-inject uid into the request context so that WithHTTPContextFunc can forward it.
 	// 将 uid 预注入请求 context，以便 WithHTTPContextFunc 能够透传。
