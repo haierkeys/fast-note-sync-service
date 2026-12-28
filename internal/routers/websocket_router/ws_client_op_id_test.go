@@ -1250,8 +1250,9 @@ func TestFileUploadChunkBinary_StaleReviveConcurrentRename_RaceFree(t *testing.T
 		defer renameWG.Done()
 		fileH.FileRename(c, &pkgapp.WebSocketMessage{Type: FileReceiveRename, Data: rawRename})
 	}()
-	close(releaseUploadComplete)
+	// Keep the upload session alive until FileRename has processed it.
 	renameWG.Wait()
+	close(releaseUploadComplete)
 	<-uploadDone
 
 	// Drain the 3 frames (FileRenameAck, FileUploadAck, FileSyncDelete) in any arrival order.
