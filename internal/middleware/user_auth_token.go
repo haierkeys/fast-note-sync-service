@@ -150,8 +150,7 @@ func AuthenticateUserToken(c *gin.Context, secretKey string, tokenService servic
 		}
 	}
 
-	// Gin reuses the request context after the handler returns. Snapshot the
-	// access fields here so the background logger never observes a later request.
+	// Gin reuses the request context after the handler returns.
 	clientName := c.GetHeader("x-client-name")
 	if clientName != "" {
 		if decoded, err := url.QueryUnescape(clientName); err == nil {
