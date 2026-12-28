@@ -1,6 +1,8 @@
 package webdav
 
 import (
+	"sync"
+
 	"github.com/studio-b12/gowebdav"
 )
 
@@ -18,24 +20,29 @@ type WebDAV struct {
 	Config *Config
 }
 
-var clients = make(map[string]*WebDAV)
+var clients = make(map[Config]*WebDAV)
+var clientsMu sync.Mutex
 
 // NewClient 创建一个新的 WebDAV 客户端实例。
 func NewClient(conf *Config) (*WebDAV, error) {
+	clientsMu.Lock()
+	defer clientsMu.Unlock()
+	snapshot := *conf
+	conf = &snapshot
 	var endpoint = conf.Endpoint
 	var user = conf.User
-	var customPath = conf.CustomPath
+	key := *conf
 
-	if clients[endpoint+user+customPath] != nil {
-		return clients[endpoint+user+customPath], nil
+	if clients[key] != nil {
+		return clients[key], nil
 	}
 
 	c := gowebdav.NewClient(endpoint, user, conf.Password)
 	c.Connect()
 
-	clients[endpoint+user+customPath] = &WebDAV{
+	clients[key] = &WebDAV{
 		Client: c,
 		Config: conf,
 	}
-	return clients[endpoint+user+customPath], nil
+	return clients[key], nil
 }
