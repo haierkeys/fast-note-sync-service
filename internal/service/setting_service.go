@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/haierkeys/fast-note-sync-service/pkg/keyedmutex"
+	"strings"
 	"time"
 
 	"github.com/haierkeys/fast-note-sync-service/internal/domain"
@@ -17,7 +18,6 @@ import (
 	"github.com/haierkeys/fast-note-sync-service/pkg/timex"
 	"github.com/haierkeys/fast-note-sync-service/pkg/util"
 	"go.uber.org/zap"
-	"golang.org/x/sync/singleflight"
 	"gorm.io/gorm"
 )
 
@@ -92,7 +92,6 @@ type settingService struct {
 	settingRepo    domain.SettingRepository // Setting repository // 配置仓库
 	vaultService   VaultService             // Vault service // 仓库服务
 	syncLogService SyncLogService           // Sync log service // 同步日志服务
-	sf             *singleflight.Group      // Singleflight group // 并发请求合并组
 	clientType     string                   // Client type // 客户端类型
 	clientName     string                   // Client name // 客户端名称
 	clientVer      string                   // Client version // 客户端版本
@@ -107,7 +106,6 @@ func NewSettingService(settingRepo domain.SettingRepository, vaultSvc VaultServi
 		settingRepo:    settingRepo,
 		vaultService:   vaultSvc,
 		syncLogService: syncLogSvc,
-		sf:             &singleflight.Group{},
 		config:         config,
 	}
 }
@@ -120,7 +118,6 @@ func (s *settingService) WithClient(clientType, name, version string) SettingSer
 		settingRepo:    s.settingRepo,
 		vaultService:   s.vaultService,
 		syncLogService: s.syncLogService,
-		sf:             s.sf,
 		clientType:     clientType,
 		clientName:     name,
 		clientVer:      version,
@@ -216,102 +213,91 @@ func (s *settingService) ModifyOrCreate(ctx context.Context, uid int64, params *
 	}
 
 	key := fmt.Sprintf("modify_or_create_%d_%d_%s", uid, vaultID, params.PathHash)
-	type result struct {
-		isNew bool
-		dto   *dto.SettingDTO
-	}
+	// Serialize each write without sharing the first caller's result with later edits.
+	ctx = s.historyContext(ctx)
+	defer s.kmu.Lock(key)()
+	setting, _ := s.settingRepo.GetByPathHash(ctx, params.PathHash, vaultID, uid)
 
-	val, err, _ := s.sf.Do(key, func() (any, error) {
-		setting, _ := s.settingRepo.GetByPathHash(ctx, params.PathHash, vaultID, uid)
-
-		if setting != nil {
-			// Check if content is consistent, excluding settings marked as deleted
-			// 检查内容是否一致,排除掉已被标记删除的设置
-			if mtimeCheck && setting.Action != domain.SettingActionDelete && setting.Mtime == params.Mtime && util.SettingHashMatches(setting.ContentHash, setting.Content, params.ContentHash) {
-				return &result{isNew: false, dto: s.domainToDTO(setting)}, nil
-			}
-			// If content is consistent but modification time is different, only update modification time
-			// 检查内容是否一致但修改时间不同，则只更新修改时间
-			if mtimeCheck && setting.Mtime < params.Mtime && util.SettingHashMatches(setting.ContentHash, setting.Content, params.ContentHash) {
-				err := s.settingRepo.UpdateActionMtime(ctx, domain.SettingActionModify, params.Mtime, setting.ID, uid)
-				if err != nil {
-					return nil, code.ErrorDBQuery.WithDetails(err.Error())
-				}
-				setting.Mtime = params.Mtime
-				// Log mtime-only update // 记录仅 mtime 变更日志
-				if s.syncLogService != nil {
-					s.syncLogService.Log(uid, vaultID, domain.SyncLogTypeSetting, domain.SyncLogActionModify, "mtime", setting.Path, setting.PathHash, s.clientType, s.clientName, s.clientVer, int64(len(setting.Content)))
-				}
-				return &result{isNew: false, dto: s.domainToDTO(setting)}, nil
-			}
-
-			// Set action
-			// 设置 action
-			var action domain.SettingAction
-			if setting.Action == domain.SettingActionDelete {
-				action = domain.SettingActionCreate
-			} else {
-				action = domain.SettingActionModify
-			}
-
-			// Update configuration
-			// 更新配置
-			setting.VaultID = vaultID
-			setting.Path = params.Path
-			setting.PathHash = params.PathHash
-			setting.Content = params.Content
-			setting.ContentHash = params.ContentHash
-			setting.Size = int64(len(params.Content))
-			setting.Mtime = params.Mtime
-			setting.Ctime = params.Ctime
-			setting.Action = action
-
-			updated, err := s.settingRepo.Update(ctx, setting, uid)
+	if setting != nil {
+		// Check if content is consistent, excluding settings marked as deleted
+		// 检查内容是否一致,排除掉已被标记删除的设置
+		if mtimeCheck && setting.Action != domain.SettingActionDelete && setting.Mtime == params.Mtime && util.SettingHashMatches(setting.ContentHash, setting.Content, params.ContentHash) {
+			return false, s.domainToDTO(setting), nil
+		}
+		// If content is consistent but modification time is different, only update modification time
+		// 检查内容是否一致但修改时间不同，则只更新修改时间
+		if mtimeCheck && setting.Action != domain.SettingActionDelete && setting.Mtime < params.Mtime && util.SettingHashMatches(setting.ContentHash, setting.Content, params.ContentHash) {
+			err := s.settingRepo.UpdateActionMtime(ctx, domain.SettingActionModify, params.Mtime, setting.ID, uid)
 			if err != nil {
-				return nil, code.ErrorDBQuery.WithDetails(err.Error())
+				return false, nil, code.ErrorDBQuery.WithDetails(err.Error())
 			}
-
-			// Log content modify // 记录内容变更日志
+			setting.Mtime = params.Mtime
+			// Log mtime-only update // 记录仅 mtime 变更日志
 			if s.syncLogService != nil {
-				s.syncLogService.Log(uid, vaultID, domain.SyncLogTypeSetting, domain.SyncLogActionModify, "content,mtime", updated.Path, updated.PathHash, s.clientType, s.clientName, s.clientVer, updated.Size)
+				s.syncLogService.Log(uid, vaultID, domain.SyncLogTypeSetting, domain.SyncLogActionModify, "mtime", setting.Path, setting.PathHash, s.clientType, s.clientName, s.clientVer, int64(len(setting.Content)))
 			}
-
-			return &result{isNew: false, dto: s.domainToDTO(updated)}, nil
+			return false, s.domainToDTO(setting), nil
 		}
 
-		// Create new configuration
-		// 创建新配置
-		newSetting := &domain.Setting{
-			VaultID:     vaultID,
-			Path:        params.Path,
-			PathHash:    params.PathHash,
-			Content:     params.Content,
-			ContentHash: params.ContentHash,
-			Size:        int64(len(params.Content)),
-			Mtime:       params.Mtime,
-			Ctime:       params.Ctime,
-			Action:      domain.SettingActionCreate,
+		// Set action
+		// 设置 action
+		var action domain.SettingAction
+		if setting.Action == domain.SettingActionDelete {
+			action = domain.SettingActionCreate
+		} else {
+			action = domain.SettingActionModify
 		}
 
-		created, err := s.settingRepo.Create(ctx, newSetting, uid)
+		// Update configuration
+		// 更新配置
+		setting.VaultID = vaultID
+		setting.Path = params.Path
+		setting.PathHash = params.PathHash
+		setting.Content = params.Content
+		setting.ContentHash = params.ContentHash
+		setting.Size = int64(len(params.Content))
+		setting.Mtime = params.Mtime
+		setting.Ctime = params.Ctime
+		setting.Action = action
+
+		updated, err := s.settingRepo.Update(ctx, setting, uid)
 		if err != nil {
-			return nil, code.ErrorDBQuery.WithDetails(err.Error())
+			return false, nil, code.ErrorDBQuery.WithDetails(err.Error())
 		}
 
-		// Log create // 记录新建日志
+		// Log content modify // 记录内容变更日志
 		if s.syncLogService != nil {
-			s.syncLogService.Log(uid, vaultID, domain.SyncLogTypeSetting, domain.SyncLogActionCreate, "", created.Path, created.PathHash, s.clientType, s.clientName, s.clientVer, created.Size)
+			s.syncLogService.Log(uid, vaultID, domain.SyncLogTypeSetting, domain.SyncLogActionModify, "content,mtime", updated.Path, updated.PathHash, s.clientType, s.clientName, s.clientVer, updated.Size)
 		}
 
-		return &result{isNew: true, dto: s.domainToDTO(created)}, nil
-	})
-
-	if err != nil {
-		return false, nil, err
+		return false, s.domainToDTO(updated), nil
 	}
 
-	res := val.(*result)
-	return res.isNew, res.dto, nil
+	// Create new configuration
+	// 创建新配置
+	newSetting := &domain.Setting{
+		VaultID:     vaultID,
+		Path:        params.Path,
+		PathHash:    params.PathHash,
+		Content:     params.Content,
+		ContentHash: params.ContentHash,
+		Size:        int64(len(params.Content)),
+		Mtime:       params.Mtime,
+		Ctime:       params.Ctime,
+		Action:      domain.SettingActionCreate,
+	}
+
+	created, err := s.settingRepo.Create(ctx, newSetting, uid)
+	if err != nil {
+		return false, nil, code.ErrorDBQuery.WithDetails(err.Error())
+	}
+
+	// Log create // 记录新建日志
+	if s.syncLogService != nil {
+		s.syncLogService.Log(uid, vaultID, domain.SyncLogTypeSetting, domain.SyncLogActionCreate, "", created.Path, created.PathHash, s.clientType, s.clientName, s.clientVer, created.Size)
+	}
+
+	return true, s.domainToDTO(created), nil
 }
 
 // Modify modifies configuration (alias for ModifyOrCreate)
@@ -323,6 +309,7 @@ func (s *settingService) Modify(ctx context.Context, uid int64, params *dto.Sett
 // Delete deletes configuration
 // Delete 删除配置
 func (s *settingService) Delete(ctx context.Context, uid int64, params *dto.SettingDeleteRequest) (*dto.SettingDTO, error) {
+	ctx = s.historyContext(ctx)
 	// Use VaultService.MustGetID to retrieve VaultID
 	// 使用 VaultService.MustGetID 获取 VaultID
 	vaultID, err := s.vaultService.MustGetID(ctx, uid, params.Vault)
@@ -380,6 +367,13 @@ func (s *settingService) Get(ctx context.Context, uid int64, params *dto.Setting
 		return nil, err
 	}
 
+	if params.Path != "" {
+		hash := util.EncodeHash32(params.Path)
+		if params.PathHash != "" && params.PathHash != hash {
+			return nil, code.ErrorInvalidParams
+		}
+		params.PathHash = hash
+	}
 	setting, err := s.settingRepo.GetByPathHash(ctx, params.PathHash, vaultID, uid)
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -388,7 +382,20 @@ func (s *settingService) Get(ctx context.Context, uid int64, params *dto.Setting
 		return nil, code.ErrorDBQuery.WithDetails(err.Error())
 	}
 
-	return s.domainToDTO(setting), nil
+	if setting == nil || (params.Path != "" && setting.Path != params.Path) {
+		return nil, code.ErrorSettingNotFound
+	}
+	out := s.domainToDTO(setting)
+	if setting.IsDeleted() {
+		out.Revision = domain.TombstoneRevision(setting.UpdatedTimestamp)
+	} else {
+		rev, err := domain.ReadNoteRevision(setting.UpdatedTimestamp, setting.Mtime, strings.NewReader(setting.Content))
+		if err != nil {
+			return nil, err
+		}
+		out.Revision = rev
+	}
+	return out, nil
 }
 
 // ListByLastTime retrieves configurations updated after lastTime
@@ -452,6 +459,7 @@ func (s *settingService) List(ctx context.Context, uid int64, params *dto.Settin
 }
 
 func (s *settingService) Rename(ctx context.Context, uid int64, params *dto.SettingRenameRequest) (*dto.SettingDTO, error) {
+	ctx = s.historyContext(ctx)
 	if !util.ValidateSafeRelPath(params.NewPath) {
 		return nil, code.ErrorInvalidPath
 	}
@@ -588,7 +596,7 @@ func (s *settingService) CleanDuplicateSettings(ctx context.Context, uid int64, 
 		grouped[s_.PathHash] = append(grouped[s_.PathHash], s_)
 	}
 
-	for pathHash, list := range grouped {
+	for _, list := range grouped {
 		if len(list) <= 1 {
 			continue
 		}
@@ -630,9 +638,6 @@ func (s *settingService) CleanDuplicateSettings(ctx context.Context, uid int64, 
 		// 删除非 bestSetting 的所有记录
 		for _, s_ := range list {
 			if s_.ID != bestSetting.ID {
-				// Clear singleflight cache to prevent residue
-				// 清除 singleflight 缓存，防止残留
-				s.sf.Forget(fmt.Sprintf("modify_or_create_%d_%d_%s", uid, vaultID, pathHash))
 
 				_ = s.settingRepo.Delete(ctx, s_.ID, uid)
 			}

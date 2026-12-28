@@ -165,6 +165,9 @@ func registerAPIRoutes(r *gin.Engine, appContainer *app.App, wss *pkgapp.Websock
 			auth.PUT("/note/history/restore", noteHistoryHandler.Restore)
 
 			auth.GET("/setting", settingHandler.Get)
+			auth.GET("/setting/histories", settingHandler.Histories)
+			auth.GET("/setting/history", settingHandler.History)
+			auth.PUT("/setting/history/restore", settingHandler.RestoreHistory)
 			auth.POST("/setting", settingHandler.CreateOrUpdate)
 			auth.DELETE("/setting", settingHandler.Delete)
 			auth.POST("/setting/rename", settingHandler.Rename)

@@ -47,7 +47,7 @@ func AutoMigrate(db *gorm.DB, key string) error {
 		return db.AutoMigrate(NoteTag{})
 
 	case "Setting":
-		return db.AutoMigrate(Setting{})
+		return db.AutoMigrate(Setting{}, SettingHistory{})
 
 	case "Storage":
 		return db.AutoMigrate(Storage{})

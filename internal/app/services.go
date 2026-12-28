@@ -39,10 +39,12 @@ func initServices(cfg *AppConfig, infra *Infra, repos *Repositories, logger *zap
 			WebGUILoginTokenBindIP: *cfg.Security.WebGUILoginTokenBindIP,
 		},
 		App: service.AppServiceConfig{
-			SoftDeleteRetentionTime: cfg.App.SoftDeleteRetentionTime,
-			HistoryKeepVersions:     cfg.App.HistoryKeepVersions,
-			HistorySaveDelay:        cfg.App.HistorySaveDelay,
-			ShareTokenExpiry:        cfg.Security.ShareTokenExpiry,
+			SoftDeleteRetentionTime:    cfg.App.SoftDeleteRetentionTime,
+			HistoryKeepVersions:        cfg.App.HistoryKeepVersions,
+			SettingHistoryEnabled:      cfg.App.SettingHistoryEnabled,
+			SettingHistoryKeepVersions: cfg.App.SettingHistoryKeepVersions,
+			HistorySaveDelay:           cfg.App.HistorySaveDelay,
+			ShareTokenExpiry:           cfg.Security.ShareTokenExpiry,
 			ShortLink: service.ShortLinkServiceConfig{
 				BaseURL:  cfg.ShortLink.BaseURL,
 				APIKey:   cfg.ShortLink.APIKey,

@@ -107,6 +107,12 @@ app:
   # 历史记录保留的最大版本数
   # Maximum number of history versions to keep
   history-keep-versions: 100
+  # 是否开启配置历史记录（独立于笔记历史，默认开启）
+  # Whether to enable setting history recording (independent of note history, enabled by default)
+  setting-history-enabled: true
+  # 配置历史保留的最大版本数（独立于笔记历史，默认 8；0 表示无限保留不清理）
+  # Maximum number of setting history versions to keep (independent of note history, default 8; 0 means keep unlimited)
+  setting-history-keep-versions: 8
   # 历史记录保存延迟。支持格式: 10s, 1m。
   # delay for saving history records. Supports: 10s, 1m.
   history-save-delay: "10s"

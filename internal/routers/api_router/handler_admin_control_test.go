@@ -166,6 +166,8 @@ func TestAdminControlHandler_GetConfig_WithSecurityFields(t *testing.T) {
 		Data dto.AdminConfig `json:"data"`
 	}
 	json.Unmarshal(w.Body.Bytes(), &resp)
+	assert.True(t, *resp.Data.SettingHistoryEnabled)
+	assert.Equal(t, 8, *resp.Data.SettingHistoryKeepVersions)
 	assert.Equal(t, "14d", *resp.Data.WebGUILoginTokenExpiry)
 	assert.Equal(t, false, *resp.Data.WebGUILoginTokenBindIP)
 	assert.NotNil(t, resp.Data.CustomResponseHeaders)
@@ -182,13 +184,15 @@ func TestAdminControlHandler_UpdateConfig_Success(t *testing.T) {
 	defer os.Remove(tempFile.Name())
 	cfg.File = tempFile.Name()
 
-	reqBody := `{"webguiLoginTokenExpiry":"30d","webguiLoginTokenBindIp":false,"customResponseHeaders":{"X-Test-Update":"UpdateValue"}}`
+	reqBody := `{"settingHistoryEnabled":false,"settingHistoryKeepVersions":0,"webguiLoginTokenExpiry":"30d","webguiLoginTokenBindIp":false,"customResponseHeaders":{"X-Test-Update":"UpdateValue"}}`
 	c, w := newAdminTestContext("POST", "/api/admin/config", reqBody, 1)
 
 	handler.UpdateConfig(c)
 
 	assert.Equal(t, http.StatusOK, w.Code)
 	assertResponseCode(t, w, code.Success.Code())
+	assert.False(t, *cfg.App.SettingHistoryEnabled)
+	assert.Equal(t, 0, *cfg.App.SettingHistoryKeepVersions)
 	assert.Equal(t, "30d", cfg.Security.WebGUILoginTokenExpiry)
 	assert.Equal(t, false, *cfg.Security.WebGUILoginTokenBindIP)
 	assert.Equal(t, "UpdateValue", cfg.Server.CustomResponseHeaders["X-Test-Update"])

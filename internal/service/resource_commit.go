@@ -58,7 +58,7 @@ func (s *settingService) CommitResource(ctx context.Context, uid int64, p *dto.N
 		return res, code.ErrorDBQuery
 	}
 	defer lockCommit(s.kmu, "modify_or_create", uid, cmd)()
-	res, err = repo.CommitResource(ctx, uid, cmd)
+	res, err = repo.CommitResource(s.historyContext(ctx), uid, cmd)
 	if err != nil || res.Replay {
 		return res, err
 	}

@@ -216,6 +216,9 @@ func (r *settingRepository) CommitResource(ctx context.Context, uid int64, p dom
 			return err
 		}
 		res.ID, res.LastTime, res.Revision = m.ID, m.UpdatedTimestamp, newRev
+		if err := appendSettingVersion(ctx, tx, m, p.Content); err != nil {
+			return err
+		}
 		return w.saveText(r.dao, r.dao.GetSettingFolderPath(uid, m.ID), p.Content)
 	})
 }
