@@ -1,5 +1,21 @@
 [
   {
+    "time": "2026/09/17 16:56:55",
+    "item": "Five cups of coffee",
+    "amount": "200.00",
+    "unit": "¥",
+    "message": "The plugin is great to use. Thanks to the developer and for open-sourcing it.",
+    "name": "ZhRichard"
+  },
+  {
+    "time": "2026/06/29 12:05:55",
+    "item": "Custom Amount",
+    "amount": "136.06",
+    "unit": "¥",
+    "message": "Keep up the good work and go even further",
+    "name": "传达室老张"
+  },
+  {
     "time": "2026/05/22 14:36:59",
     "item": "Custom Amount",
     "amount": "128.00",
@@ -24,12 +40,28 @@
     "name": "AlexShyXie"
   },
   {
+    "time": "2026/10/09 11:21:25",
+    "item": "Custom Amount",
+    "amount": "108.00",
+    "unit": "¥",
+    "message": "Thanks for your hard work!",
+    "name": "hb32001"
+  },
+  {
     "time": "2026/04/21 22:57:33",
     "item": "Custom Tip",
     "amount": "108.00",
     "unit": "¥",
     "message": "Your plugin successfully helped me migrate from Evernote to Obsidian. Keep it up! Add oil!",
     "name": "CTWSM"
+  },
+  {
+    "time": "2026/10/15 14:01:33",
+    "item": "Custom Amount",
+    "amount": "100.00",
+    "unit": "¥",
+    "message": "Thank you!",
+    "name": "小平"
   },
   {
     "time": "2026/04/18 21:15:46",
@@ -94,6 +126,70 @@
     "unit": "¥",
     "message": "Very good. Development is not easy. Supporting you.",
     "name": "xuhsu"
+  },
+  {
+    "time": "2026/10/18 02:16:38",
+    "item": "Three cups of coffee ☕",
+    "amount": "90.00",
+    "unit": "¥",
+    "message": "Thanks for open sourcing. Hope it continues to be updated and maintained.",
+    "name": "mktk"
+  },
+  {
+    "time": "2026/08/22 12:04:11",
+    "item": "Three cups of coffee ☕",
+    "amount": "90.00",
+    "unit": "¥",
+    "message": "Nice feature, support it [fist salute]",
+    "name": "ztmk"
+  },
+  {
+    "time": "2026/08/13 14:56:31",
+    "item": "Three cups of coffee ☕",
+    "amount": "90.00",
+    "unit": "¥",
+    "message": "The plugin is very useful. Hope it gets better and better.",
+    "name": "胖大海"
+  },
+  {
+    "time": "2026/08/13 12:57:47",
+    "item": "Three cups of coffee ☕",
+    "amount": "90.00",
+    "unit": "¥",
+    "message": "A very useful plugin. It solved my Windows and iOS sync issue very well!",
+    "name": "Blackrsabath"
+  },
+  {
+    "time": "2026/08/13 11:33:25",
+    "item": "Three cups of coffee ☕",
+    "amount": "90.00",
+    "unit": "¥",
+    "message": "Very useful, thank you, keep it up!",
+    "name": "useepoll"
+  },
+  {
+    "time": "2026/08/02 21:18:37",
+    "item": "Three cups of coffee ☕",
+    "amount": "90.00",
+    "unit": "¥",
+    "message": "Very useful. Finally found a great cross-platform solution. Hope it continues to be updated~",
+    "name": "vincent_OB"
+  },
+  {
+    "time": "2026/07/24 12:00:35",
+    "item": "Three cups of coffee ☕",
+    "amount": "90.00",
+    "unit": "¥",
+    "message": "Thanks! FNS works really well. Please keep updating it.",
+    "name": "信干比"
+  },
+  {
+    "time": "2026/07/04 19:06:06",
+    "item": "Three cups of coffee ☕",
+    "amount": "90.00",
+    "unit": "¥",
+    "message": "Thanks in advance before even using it. I'm optimistic about your project and plan to start using it today.",
+    "name": "Frank_HEEZY"
   },
   {
     "time": "2026/06/18 10:29:22",
@@ -190,6 +286,46 @@
     "unit": "¥",
     "message": "Happy New Year",
     "name": "Jack"
+  },
+  {
+    "time": "2026/07/18 13:12:25",
+    "item": "Custom Amount",
+    "amount": "65.00",
+    "unit": "¥",
+    "message": "👍👍👍",
+    "name": "SagiRastar"
+  },
+  {
+    "time": "2026/07/10 08:51:36",
+    "item": "Custom Amount",
+    "amount": "63.00",
+    "unit": "¥",
+    "message": "Great, very useful",
+    "name": "Leo"
+  },
+  {
+    "time": "2026/12/15 13:22:57",
+    "item": "Two cups of coffee ☕",
+    "amount": "60.00",
+    "unit": "¥",
+    "message": "Thanks for maintaining ☕️",
+    "name": "Pseud0nymer"
+  },
+  {
+    "time": "2026/12/01 18:21:00",
+    "item": "Two cups of coffee ☕",
+    "amount": "60.00",
+    "unit": "¥",
+    "message": "Keep it up, keep it up",
+    "name": "Leo"
+  },
+  {
+    "time": "2026/08/13 09:35:34",
+    "item": "Two cups of coffee ☕",
+    "amount": "60.00",
+    "unit": "¥",
+    "message": "Bro, this thing is really well done",
+    "name": "Heintje"
   },
   {
     "time": "2026/06/20 13:16:56",
@@ -438,6 +574,334 @@
     "unit": "USD",
     "message": "Nice work!",
     "name": "joehwang"
+  },
+  {
+    "time": "2026/12/23 12:56:20",
+    "item": "A cup of coffee ☕",
+    "amount": "30.00",
+    "unit": "¥",
+    "message": "Thank you for developing fast note sync. I hope it will continue to be updated in the future.",
+    "name": "lazyjasck"
+  },
+  {
+    "time": "2026/12/21 09:19:01",
+    "item": "A cup of coffee ☕",
+    "amount": "30.00",
+    "unit": "¥",
+    "message": "The software is very useful. Thanks for sharing.",
+    "name": "beyondx"
+  },
+  {
+    "time": "2026/12/20 21:03:06",
+    "item": "A cup of coffee ☕",
+    "amount": "30.00",
+    "unit": "¥",
+    "message": "Please guide me on syncing.",
+    "name": "frank的OB"
+  },
+  {
+    "time": "2026/12/17 18:32:43",
+    "item": "A cup of coffee ☕",
+    "amount": "30.00",
+    "unit": "¥",
+    "message": "The plugin is unbelievably useful",
+    "name": "Ethan Yan"
+  },
+  {
+    "time": "2026/12/07 22:03:02",
+    "item": "A cup of coffee ☕",
+    "amount": "30.00",
+    "unit": "¥",
+    "message": "Very useful, thanks!",
+    "name": "CCelia"
+  },
+  {
+    "time": "2026/11/20 18:17:30",
+    "item": "A cup of coffee ☕",
+    "amount": "30.00",
+    "unit": "¥",
+    "message": "Thank you very much",
+    "name": "liuy60"
+  },
+  {
+    "time": "2026/11/16 19:49:18",
+    "item": "A cup of coffee ☕",
+    "amount": "30.00",
+    "unit": "¥",
+    "message": "The developer is truly awesome; this plugin has been a huge help to me",
+    "name": "moveddown"
+  },
+  {
+    "time": "2026/11/15 22:21:27",
+    "item": "A cup of coffee ☕",
+    "amount": "30.00",
+    "unit": "¥",
+    "message": "Thanks for sharing",
+    "name": "leo"
+  },
+  {
+    "time": "2026/11/01 21:44:43",
+    "item": "A cup of coffee ☕",
+    "amount": "30.00",
+    "unit": "¥",
+    "message": "Thanks for sharing",
+    "name": "obsidian"
+  },
+  {
+    "time": "2026/10/14 10:49:16",
+    "item": "A cup of coffee ☕",
+    "amount": "30.00",
+    "unit": "¥",
+    "message": "Very useful, please keep improving and updating [strong][strong]",
+    "name": "zxc"
+  },
+  {
+    "time": "2026/10/13 10:41:25",
+    "item": "A cup of coffee ☕",
+    "amount": "30.00",
+    "unit": "¥",
+    "message": "FNS is really great, support the author!",
+    "name": "kevin"
+  },
+  {
+    "time": "2026/09/20 14:10:01",
+    "item": "A cup of coffee ☕",
+    "amount": "30.00",
+    "unit": "¥",
+    "message": "Thanks to the developer, you cured my note-selection difficulty; this software is awesome",
+    "name": "乐事薯片"
+  },
+  {
+    "time": "2026/09/20 12:32:32",
+    "item": "A cup of coffee ☕",
+    "amount": "30.00",
+    "unit": "¥",
+    "message": "Must give a thumbs up!",
+    "name": "hapy"
+  },
+  {
+    "time": "2026/09/19 10:40:32",
+    "item": "A cup of coffee ☕",
+    "amount": "30.00",
+    "unit": "¥",
+    "message": "Thank you very much to the expert for open-sourcing this!",
+    "name": "LXY"
+  },
+  {
+    "time": "2026/09/11 23:38:49",
+    "item": "A cup of coffee ☕",
+    "amount": "30.00",
+    "unit": "¥",
+    "message": "Thank you to the author for developing such a useful plugin. Great work!",
+    "name": "暗室逢灯"
+  },
+  {
+    "time": "2026/09/05 09:17:26",
+    "item": "A cup of coffee ☕",
+    "amount": "30.00",
+    "unit": "¥",
+    "message": "Hope it keeps getting better",
+    "name": "yf"
+  },
+  {
+    "time": "2026/09/02 10:33:50",
+    "item": "A cup of coffee ☕",
+    "amount": "30.00",
+    "unit": "¥",
+    "message": "When drinking water, do not forget those who dug the well",
+    "name": "Alan"
+  },
+  {
+    "time": "2026/08/27 22:20:59",
+    "item": "A cup of coffee ☕",
+    "amount": "30.00",
+    "unit": "¥",
+    "message": "Very useful (｡･ω･｡)",
+    "name": "xv1"
+  },
+  {
+    "time": "2026/08/26 14:22:30",
+    "item": "A cup of coffee ☕",
+    "amount": "30.00",
+    "unit": "¥",
+    "message": "Convenient and useful, thank you to the author; it's not much money, but I still want to support it.",
+    "name": "zhangyueyang"
+  },
+  {
+    "time": "2026/08/24 01:06:26",
+    "item": "A cup of coffee ☕",
+    "amount": "30.00",
+    "unit": "¥",
+    "message": "Support",
+    "name": "ssnz"
+  },
+  {
+    "time": "2026/08/19 10:34:54",
+    "item": "A cup of coffee ☕",
+    "amount": "30.00",
+    "unit": "¥",
+    "message": "The software is very useful, especially the recent versions. It supports my phone; there was an incomplete synchronization issue, and now it seems to no longer occur.",
+    "name": "支持开源"
+  },
+  {
+    "time": "2026/08/17 09:31:15",
+    "item": "A cup of coffee ☕",
+    "amount": "30.00",
+    "unit": "¥",
+    "message": "An astonishingly good plugin that saved me from dire straits",
+    "name": "Mario Song"
+  },
+  {
+    "time": "2026/08/13 14:41:31",
+    "item": "A cup of coffee ☕",
+    "amount": "30.00",
+    "unit": "¥",
+    "message": "Thanks",
+    "name": "chuang"
+  },
+  {
+    "time": "2026/08/11 03:07:48",
+    "item": "A cup of coffee ☕",
+    "amount": "30.00",
+    "unit": "¥",
+    "message": "Well done",
+    "name": "Gin"
+  },
+  {
+    "time": "2026/08/07 14:45:05",
+    "item": "A cup of coffee ☕",
+    "amount": "30.00",
+    "unit": "¥",
+    "message": "Thank you for providing such a convenient tool",
+    "name": "骑士"
+  },
+  {
+    "time": "2026/08/03 09:38:36",
+    "item": "A cup of coffee ☕",
+    "amount": "30.00",
+    "unit": "¥",
+    "message": "Thank you to the author. The plugin is very useful and still being updated. Thumbs up, hope you keep going!",
+    "name": "Yc"
+  },
+  {
+    "time": "2026/08/01 13:25:34",
+    "item": "A cup of coffee ☕",
+    "amount": "30.00",
+    "unit": "¥",
+    "message": "A small token of appreciation, thanks for developing it. Very useful, support support 👍👍",
+    "name": "mrduuuu"
+  },
+  {
+    "time": "2026/07/31 15:17:57",
+    "item": "A cup of coffee ☕",
+    "amount": "30.00",
+    "unit": "¥",
+    "message": "Hey, let me buy you a coffee. This is the best Obsidian sync plugin",
+    "name": "辣白菜"
+  },
+  {
+    "time": "2026/07/24 17:12:51",
+    "item": "A cup of coffee ☕",
+    "amount": "30.00",
+    "unit": "¥",
+    "message": "Thanks",
+    "name": "Chamjer"
+  },
+  {
+    "time": "2026/07/23 07:58:20",
+    "item": "A cup of coffee ☕",
+    "amount": "30.00",
+    "unit": "¥",
+    "message": "Thank you to the author. Hope more people use it and support the author",
+    "name": "六"
+  },
+  {
+    "time": "2026/07/18 23:37:02",
+    "item": "A cup of coffee ☕",
+    "amount": "30.00",
+    "unit": "¥",
+    "message": "Supporting this!",
+    "name": "GH.z"
+  },
+  {
+    "time": "2026/07/15 10:50:00",
+    "item": "A cup of coffee ☕",
+    "amount": "30.00",
+    "unit": "¥",
+    "message": "🐮",
+    "name": "童莫离"
+  },
+  {
+    "time": "2026/07/10 18:08:44",
+    "item": "A cup of coffee ☕",
+    "amount": "30.00",
+    "unit": "¥",
+    "message": "Open source isn't easy, support the maintainer",
+    "name": "myqijin"
+  },
+  {
+    "time": "2026/07/06 11:11:43",
+    "item": "A cup of coffee ☕",
+    "amount": "30.00",
+    "unit": "¥",
+    "message": "Great work, well worth it",
+    "name": "瘦瘦瘦"
+  },
+  {
+    "time": "2026/07/05 10:44:14",
+    "item": "A cup of coffee ☕",
+    "amount": "30.00",
+    "unit": "¥",
+    "message": "Whoever invented this sync plugin is a genius",
+    "name": "whslynn"
+  },
+  {
+    "time": "2026/07/04 10:16:49",
+    "item": "A cup of coffee ☕",
+    "amount": "30.00",
+    "unit": "¥",
+    "message": "The best multi-device sync experience so far, thank you for your effort!",
+    "name": "鱼头"
+  },
+  {
+    "time": "2026/07/02 22:56:01",
+    "item": "A cup of coffee ☕",
+    "amount": "30.00",
+    "unit": "¥",
+    "message": "Thank you! Hope it keeps getting better",
+    "name": "DH"
+  },
+  {
+    "time": "2026/06/30 15:26:12",
+    "item": "A cup of coffee ☕",
+    "amount": "30.00",
+    "unit": "¥",
+    "message": "The plugin is awesome, keep it up",
+    "name": "witter"
+  },
+  {
+    "time": "2026/06/23 23:43:25",
+    "item": "A cup of coffee ☕",
+    "amount": "30.00",
+    "unit": "¥",
+    "message": "Thank you for developing such great software! It solved a big problem for me",
+    "name": "河公子"
+  },
+  {
+    "time": "2026/06/23 19:00:43",
+    "item": "A cup of coffee ☕",
+    "amount": "30.00",
+    "unit": "¥",
+    "message": "Supporting this 👍",
+    "name": "大风刮过"
+  },
+  {
+    "time": "2026/06/23 18:21:20",
+    "item": "A cup of coffee ☕",
+    "amount": "30.00",
+    "unit": "¥",
+    "message": "Thank you for your selfless dedication, very useful",
+    "name": "孤独剑"
   },
   {
     "time": "2026/06/22 10:52:20",
@@ -766,6 +1230,22 @@
     "unit": "¥",
     "message": "Very professional and easy to use! Extremely useful!",
     "name": "王东方"
+  },
+  {
+    "time": "2026/09/06 10:02:21",
+    "item": "Custom Amount",
+    "amount": "20.00",
+    "unit": "¥",
+    "message": "Good stuff, support.",
+    "name": "龟苓膏"
+  },
+  {
+    "time": "2026/07/30 19:43:16",
+    "item": "Custom Amount",
+    "amount": "20.00",
+    "unit": "¥",
+    "message": "Thank you, it's really useful; the cost of a cup of milk tea is too little to show my appreciation.",
+    "name": "秋月"
   },
   {
     "time": "2026/06/10 13:27:09",
@@ -1280,6 +1760,14 @@
     "name": "IO"
   },
   {
+    "time": "2026/10/12 16:23:22",
+    "item": "Custom Amount",
+    "amount": "18.00",
+    "unit": "¥",
+    "message": "Thank you, expert! It's very convenient to use!",
+    "name": "安新"
+  },
+  {
     "time": "2026/03/11 09:58:20",
     "item": "Custom Tip",
     "amount": "18.00",
@@ -1288,12 +1776,180 @@
     "name": "下鞅"
   },
   {
+    "time": "2026/12/17 14:08:15",
+    "item": "Custom Amount",
+    "amount": "15.00",
+    "unit": "¥",
+    "message": "Thank you, expert, for developing this for free.",
+    "name": "狐那个苏"
+  },
+  {
+    "time": "2026/12/14 18:16:18",
+    "item": "Custom Amount",
+    "amount": "15.00",
+    "unit": "¥",
+    "message": "Thanks for the fns plugin",
+    "name": "成住坏空"
+  },
+  {
+    "time": "2026/09/15 03:19:12",
+    "item": "Custom Amount",
+    "amount": "15.00",
+    "unit": "¥",
+    "message": "Supporting this!",
+    "name": "yolodreamer"
+  },
+  {
+    "time": "2026/09/01 18:03:41",
+    "item": "Custom Amount",
+    "amount": "15.00",
+    "unit": "¥",
+    "message": "Supporting this, it's great [thumbs up]",
+    "name": "香菜火锅(っ´▽｀)っ🍲"
+  },
+  {
+    "time": "2026/07/22 15:26:02",
+    "item": "Custom Amount",
+    "amount": "15.00",
+    "unit": "¥",
+    "message": "Supporting this!",
+    "name": "吃了我也可以"
+  },
+  {
     "time": "2026/06/05 15:49:08",
     "item": "Custom Amount",
     "amount": "15.00",
     "unit": "¥",
     "message": "Thank you, author.",
     "name": "kk"
+  },
+  {
+    "time": "2026/08/07 17:39:07",
+    "item": "Custom Amount",
+    "amount": "12.00",
+    "unit": "¥",
+    "message": "Thanks, keep it up, keep going",
+    "name": "猫舍"
+  },
+  {
+    "time": "2026/12/15 22:34:53",
+    "item": "Custom Amount",
+    "amount": "10.00",
+    "unit": "¥",
+    "message": "Welcome back, wishing you peace and smooth sailing!",
+    "name": "柴特"
+  },
+  {
+    "time": "2026/12/03 12:39:57",
+    "item": "Custom Amount",
+    "amount": "10.00",
+    "unit": "¥",
+    "message": "Don't stop updating",
+    "name": "李"
+  },
+  {
+    "time": "2026/10/19 20:36:24",
+    "item": "Custom Amount",
+    "amount": "10.00",
+    "unit": "¥",
+    "message": "Wonder when point-to-point encryption will be supported",
+    "name": "dont"
+  },
+  {
+    "time": "2026/09/13 07:48:17",
+    "item": "Custom Amount",
+    "amount": "10.00",
+    "unit": "¥",
+    "message": "The plugin is great, supporting it",
+    "name": "虫虫"
+  },
+  {
+    "time": "2026/09/07 16:08:09",
+    "item": "Custom Amount",
+    "amount": "10.00",
+    "unit": "¥",
+    "message": "Thanks, it's not much money, just a small token of appreciation",
+    "name": "Berger"
+  },
+  {
+    "time": "2026/09/06 14:14:59",
+    "item": "Custom Amount",
+    "amount": "10.00",
+    "unit": "¥",
+    "message": "Thank you so much, this solved my biggest problem with using ob, and the sync is very smooth, the author is awesome.",
+    "name": "周泊默"
+  },
+  {
+    "time": "2026/08/25 10:34:33",
+    "item": "Custom Amount",
+    "amount": "10.00",
+    "unit": "¥",
+    "message": "Great software, thanks for open source!",
+    "name": "Nemo"
+  },
+  {
+    "time": "2026/08/19 15:52:37",
+    "item": "Custom Amount",
+    "amount": "10.00",
+    "unit": "¥",
+    "message": "Thanks, the sync software is well made",
+    "name": "冬天不冷"
+  },
+  {
+    "time": "2026/08/13 11:43:18",
+    "item": "Custom Amount",
+    "amount": "10.00",
+    "unit": "¥",
+    "message": "The author is awesome, directly a thunderous big share gave me a thunderous shock. I got it done in an hour and a half using the API, the author put a lot of care into it.",
+    "name": "sixfeet"
+  },
+  {
+    "time": "2026/08/10 09:52:02",
+    "item": "Custom Amount",
+    "amount": "10.00",
+    "unit": "¥",
+    "message": "Trying it out, not sure if I can stick with it. Supporting it.",
+    "name": "crs"
+  },
+  {
+    "time": "2026/07/22 23:02:43",
+    "item": "Custom Amount",
+    "amount": "10.00",
+    "unit": "¥",
+    "message": "Very easy to use! Support!",
+    "name": "Xavier"
+  },
+  {
+    "time": "2026/07/12 09:19:25",
+    "item": "Custom Amount",
+    "amount": "10.00",
+    "unit": "¥",
+    "message": "Very easy to use, thanks",
+    "name": "阿潘"
+  },
+  {
+    "time": "2026/07/09 23:12:05",
+    "item": "Custom Amount",
+    "amount": "10.00",
+    "unit": "¥",
+    "message": "Thanks for such great software",
+    "name": "破产中年人"
+  },
+  {
+    "time": "2026/07/07 10:50:38",
+    "item": "Custom Amount",
+    "amount": "10.00",
+    "unit": "¥",
+    "message": "So easy to use, buying the boss a milk tea",
+    "name": "sgteam"
+  },
+  {
+    "time": "2026/06/24 08:07:59",
+    "item": "Custom Amount",
+    "amount": "10.00",
+    "unit": "¥",
+    "message": "Keep it up, author!!",
+    "name": "特立独行的猪"
   },
   {
     "time": "2026/06/23 12:03:31",
@@ -1456,12 +2112,28 @@
     "name": "羽山猫四叶"
   },
   {
+    "time": "2026/09/17 00:08:48",
+    "item": "Custom Amount",
+    "amount": "9.99",
+    "unit": "¥",
+    "message": "Thank you to the developers for your efforts",
+    "name": "卡卡"
+  },
+  {
     "time": "2026/06/14 16:34:05",
     "item": "Custom Amount",
     "amount": "9.99",
     "unit": "¥",
     "message": "Please do not write to the supported list. Also, is it possible to disable the supported list?",
     "name": "Ling"
+  },
+  {
+    "time": "2026/09/13 11:45:07",
+    "item": "Custom Amount",
+    "amount": "9.90",
+    "unit": "¥",
+    "message": "Let's get a cup of Luckin",
+    "name": "嚼可乐"
   },
   {
     "time": "2026/03/22 15:09:43",
@@ -1518,6 +2190,62 @@
     "unit": "¥",
     "message": "Very complete, even the server interface looks great",
     "name": "yang"
+  },
+  {
+    "time": "2026/08/31 20:21:53",
+    "item": "Custom Amount",
+    "amount": "6.66",
+    "unit": "¥",
+    "message": "Well done!",
+    "name": "胆子肥嘟嘟-美团版"
+  },
+  {
+    "time": "2026/08/26 15:59:08",
+    "item": "Custom Amount",
+    "amount": "6.66",
+    "unit": "¥",
+    "message": "Thank you for developing such a useful plugin",
+    "name": "tangcat"
+  },
+  {
+    "time": "2026/07/27 09:28:54",
+    "item": "Custom Amount",
+    "amount": "6.66",
+    "unit": "¥",
+    "message": "Keep it up.",
+    "name": "SyKrys"
+  },
+  {
+    "time": "2026/07/25 22:12:29",
+    "item": "Custom Amount",
+    "amount": "6.66",
+    "unit": "¥",
+    "message": "Thank you to the developer for carefully creating this tool, which effectively solves many pain points and exceeds expectations. Independent development takes a lot of effort; a small token of support, and I look forward to continued updates.",
+    "name": "SHARK"
+  },
+  {
+    "time": "2026/07/20 22:22:02",
+    "item": "Custom Amount",
+    "amount": "6.66",
+    "unit": "¥",
+    "message": "Limited financial resources, thank you to the author",
+    "name": "ellis"
+  },
+  {
+    "time": "2026/07/15 15:15:12",
+    "item": "Custom Amount",
+    "amount": "6.66",
+    "unit": "¥",
+    "message": "Thanks for developing it!!",
+    "name": "不知名"
+  },
+  {
+    "time": "2026/07/04 10:47:20",
+    "item": "Custom Amount",
+    "amount": "6.66",
+    "unit": "¥",
+    "message": "nice! LaTeX rendering is now supported",
+    "name": "lovewinner"
   },
   {
     "time": "2026/06/19 11:23:06",
@@ -1584,12 +2312,124 @@
     "name": "kane"
   },
   {
+    "time": "2026/11/02 11:07:14",
+    "item": "Custom Amount",
+    "amount": "6.00",
+    "unit": "¥",
+    "message": "Thank you very much for the project you provided. Even beginners can easily deploy it through an agent, and the experience is very good",
+    "name": "momo"
+  },
+  {
     "time": "2026/05/15 20:32:03",
     "item": "Custom Amount",
     "amount": "6.00",
     "unit": "¥",
     "message": "Supporting as a student",
     "name": "bingzhen"
+  },
+  {
+    "time": "2026/12/16 21:59:39",
+    "item": "Custom Amount",
+    "amount": "5.00",
+    "unit": "¥",
+    "message": "Very useful, thanks for developing",
+    "name": "canti"
+  },
+  {
+    "time": "2026/11/15 10:44:33",
+    "item": "Custom Amount",
+    "amount": "5.00",
+    "unit": "¥",
+    "message": "Thank you.",
+    "name": "无"
+  },
+  {
+    "time": "2026/10/11 14:15:53",
+    "item": "Custom Amount",
+    "amount": "5.00",
+    "unit": "¥",
+    "message": "I'm relatively broke lately, please enjoy some steamed buns",
+    "name": "111"
+  },
+  {
+    "time": "2026/08/30 00:51:23",
+    "item": "Custom Amount",
+    "amount": "5.00",
+    "unit": "¥",
+    "message": "Give it a try",
+    "name": "wheregrassdreams"
+  },
+  {
+    "time": "2026/07/24 10:49:49",
+    "item": "Custom Amount",
+    "amount": "5.00",
+    "unit": "¥",
+    "message": "Thanks for developing, keep getting better!",
+    "name": "coast"
+  },
+  {
+    "time": "2026/07/18 00:58:44",
+    "item": "Custom Amount",
+    "amount": "5.00",
+    "unit": "¥",
+    "message": "Thanks for developing👏👏",
+    "name": "LW"
+  },
+  {
+    "time": "2026/07/17 19:35:26",
+    "item": "Custom Amount",
+    "amount": "5.00",
+    "unit": "¥",
+    "message": "Thank you 🙏🏻",
+    "name": "Skyllocean"
+  },
+  {
+    "time": "2026/07/10 20:30:11",
+    "item": "Custom Amount",
+    "amount": "5.00",
+    "unit": "¥",
+    "message": "Supporting this!",
+    "name": "王"
+  },
+  {
+    "time": "2026/07/08 20:46:27",
+    "item": "Custom Amount",
+    "amount": "5.00",
+    "unit": "¥",
+    "message": "It's so well made, what else can I say, it's yours",
+    "name": "Deeelta"
+  },
+  {
+    "time": "2026/07/08 09:26:52",
+    "item": "Custom Amount",
+    "amount": "5.00",
+    "unit": "¥",
+    "message": "Not much money, but I must support it, top-notch plugin. Absolutely awesome",
+    "name": "welong"
+  },
+  {
+    "time": "2026/07/04 13:42:49",
+    "item": "Custom Amount",
+    "amount": "5.00",
+    "unit": "¥",
+    "message": "👏",
+    "name": "harry"
+  },
+  {
+    "time": "2026/07/03 15:08:23",
+    "item": "Custom Amount",
+    "amount": "5.00",
+    "unit": "¥",
+    "message": "Thanks to the expert, it has helped me a lot. As a student, I can only offer a small token of appreciation",
+    "name": "Luffy"
+  },
+  {
+    "time": "2026/06/24 23:21:14",
+    "item": "Custom Amount",
+    "amount": "5.00",
+    "unit": "¥",
+    "message": "666",
+    "name": "DeathlessX"
   },
   {
     "time": "2026/05/19 01:34:54",
@@ -1696,6 +2536,38 @@
     "name": "jeremy"
   },
   {
+    "time": "2026/11/07 20:42:00",
+    "item": "Custom Amount",
+    "amount": "3.00",
+    "unit": "¥",
+    "message": "1",
+    "name": "1"
+  },
+  {
+    "time": "2026/11/02 17:43:10",
+    "item": "Custom Amount",
+    "amount": "3.00",
+    "unit": "¥",
+    "message": "I'm a student and pretty broke, just a small token of support",
+    "name": "zzmi"
+  },
+  {
+    "time": "2026/10/28 17:23:41",
+    "item": "Custom Amount",
+    "amount": "3.00",
+    "unit": "¥",
+    "message": "Thank you for the software you made",
+    "name": "111"
+  },
+  {
+    "time": "2026/08/23 14:44:13",
+    "item": "Custom Amount",
+    "amount": "3.00",
+    "unit": "¥",
+    "message": "Thank you very much, the plugin is very useful, and I hope it will continue to be maintained in the future.",
+    "name": "云梦"
+  },
+  {
     "time": "2026/05/11 17:29:26",
     "item": "Custom Amount",
     "amount": "3.00",
@@ -1728,12 +2600,36 @@
     "name": "Skins"
   },
   {
+    "time": "2026/08/23 13:45:45",
+    "item": "Custom Amount",
+    "amount": "2.55",
+    "unit": "¥",
+    "message": "Greatness needs no words",
+    "name": "xavier"
+  },
+  {
     "time": "2026/06/15 00:26:34",
     "item": "Custom Amount",
     "amount": "2.33",
     "unit": "¥",
     "message": "Very easy to use",
     "name": "叶子"
+  },
+  {
+    "time": "2026/10/25 20:17:22",
+    "item": "Custom Amount",
+    "amount": "2.00",
+    "unit": "¥",
+    "message": "Great plugin, my ability is limited, just a small token of appreciation",
+    "name": "hushway"
+  },
+  {
+    "time": "2026/07/09 00:30:49",
+    "item": "Custom Amount",
+    "amount": "2.00",
+    "unit": "¥",
+    "message": "Thanks, it works now",
+    "name": "silly"
   },
   {
     "time": "2026/06/05 14:41:29",
@@ -1776,12 +2672,52 @@
     "name": "竹尘居士"
   },
   {
+    "time": "2026/07/25 08:54:07",
+    "item": "Custom Amount",
+    "amount": "1.88",
+    "unit": "¥",
+    "message": "A student here showing support, thank you for your plugin!",
+    "name": "pan"
+  },
+  {
     "time": "2026/06/03 09:42:23",
     "item": "Custom Amount",
     "amount": "1.88",
     "unit": "¥",
     "message": "Just here to show my support, please forgive me!",
     "name": "ikkyu"
+  },
+  {
+    "time": "2026/11/14 21:30:04",
+    "item": "Custom Amount",
+    "amount": "1.00",
+    "unit": "¥",
+    "message": "Thank you for providing such a convenient plugin [social social]",
+    "name": "AlexRemi"
+  },
+  {
+    "time": "2026/08/21 00:27:17",
+    "item": "Custom Amount",
+    "amount": "1.00",
+    "unit": "¥",
+    "message": "Thank you.",
+    "name": "ever7802"
+  },
+  {
+    "time": "2026/08/10 16:06:22",
+    "item": "Custom Amount",
+    "amount": "1.00",
+    "unit": "¥",
+    "message": "Wow wow wow wow",
+    "name": "奶龙"
+  },
+  {
+    "time": "2026/06/28 16:21:36",
+    "item": "Custom Amount",
+    "amount": "1.00",
+    "unit": "¥",
+    "message": "The big shot is so awesome",
+    "name": "Dabin"
   },
   {
     "time": "2026/06/13 15:55:41",

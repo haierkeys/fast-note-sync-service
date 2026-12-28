@@ -6,10 +6,14 @@
 
 | Time | Item | Amount | Name | Message |
 | :--- | :--- | :--- | :--- | :--- |
+| 2026/09/17 16:56:55 | Five cups of coffee | **¥200.00** | ZhRichard | The plugin is great to use. Thanks to the developer and for open-sourcing it. |
+| 2026/06/29 12:05:55 | Custom Amount | **¥136.06** | 传达室老张 | Keep up the good work and go even further |
 | 2026/05/22 14:36:59 | Custom Amount | **¥128.00** | JR | Thank you for developing such an amazing Obsidian sync plugin! It's truly impressive 🏆. I'm here to support it and suggest adding a concise installation and usage guide so more people can benefit from it. Awesome! |
 | 2026/03/27 00:36:52 | Custom Tip | **¥128.00** | Geeson | Excellent! I've been using it consistently. Hope it keeps getting better and better. |
 | 2026/05/13 11:45:36 | Custom Amount | **¥120.00** | AlexShyXie | Thanks for developing such a great tool and for the friendly suggestion to add one-way mirror upload functionality #160. |
+| 2026/10/09 11:21:25 | Custom Amount | **¥108.00** | hb32001 | Thanks for your hard work! |
 | 2026/04/21 22:57:33 | Custom Tip | **¥108.00** | CTWSM | Your plugin successfully helped me migrate from Evernote to Obsidian. Keep it up! Add oil! |
+| 2026/10/15 14:01:33 | Custom Amount | **¥100.00** | 小平 | Thank you! |
 | 2026/04/18 21:15:46 | Four cups of coffee ☕ | **¥100.00** | lien | Supporting you! [Fist bump] |
 | 2026/03/29 11:20:42 | Four cups of coffee ☕ | **¥100.00** | 猛将兄 | Support! Keep it up! |
 | 2026/03/27 15:05:35 | Four cups of coffee ☕ | **¥100.00** | Bais | You did a fantastic job. |
@@ -18,6 +22,14 @@
 | 2026/03/19 13:41:05 | Four cups of coffee ☕ | **¥100.00** | 背背背疼 | Go work overtime to update it. |
 | 2026/03/13 17:28:40 | Four cups of coffee ☕ | **¥100.00** | 一世风霜 | Thank you very much for your open-source contribution and effort. The plugin is super practical. A small token of support. Keep it up! 💪 |
 | 2026/03/02 09:38:26 | Four cups of coffee ☕ | **¥100.00** | xuhsu | Very good. Development is not easy. Supporting you. |
+| 2026/10/18 02:16:38 | Three cups of coffee ☕ | **¥90.00** | mktk | Thanks for open sourcing. Hope it continues to be updated and maintained. |
+| 2026/08/22 12:04:11 | Three cups of coffee ☕ | **¥90.00** | ztmk | Nice feature, support it [fist salute] |
+| 2026/08/13 14:56:31 | Three cups of coffee ☕ | **¥90.00** | 胖大海 | The plugin is very useful. Hope it gets better and better. |
+| 2026/08/13 12:57:47 | Three cups of coffee ☕ | **¥90.00** | Blackrsabath | A very useful plugin. It solved my Windows and iOS sync issue very well! |
+| 2026/08/13 11:33:25 | Three cups of coffee ☕ | **¥90.00** | useepoll | Very useful, thank you, keep it up! |
+| 2026/08/02 21:18:37 | Three cups of coffee ☕ | **¥90.00** | vincent_OB | Very useful. Finally found a great cross-platform solution. Hope it continues to be updated~ |
+| 2026/07/24 12:00:35 | Three cups of coffee ☕ | **¥90.00** | 信干比 | Thanks! FNS works really well. Please keep updating it. |
+| 2026/07/04 19:06:06 | Three cups of coffee ☕ | **¥90.00** | Frank_HEEZY | Thanks in advance before even using it. I'm optimistic about your project and plan to start using it today. |
 | 2026/06/18 10:29:22 | Three cups of coffee ☕ | **¥90.00** | i_orange | Thank you for developing such a great plugin. I hope it continues to improve! |
 | 2026/06/08 14:30:08 | Three cups of coffee ☕ | **¥90.00** | southzen | Supporting it again! Keep up the great work!!! |
 | 2026/05/04 05:05:07 | Three cups of coffee ☕ | **¥90.00** | 111 | 👍🏻 |
@@ -30,6 +42,11 @@
 | 2026/03/01 22:56:17 | Custom Tip | **¥66.00** | xday | Rejoice and praise! |
 | 2026/03/01 22:40:23 | Custom Tip | **¥66.00** | HanHaocheng | Awesome, the plugin is very useful ٩(◕‿◕｡)۶ |
 | 2026/02/16 21:34:33 | Custom Tip | **¥66.00** | Jack | Happy New Year |
+| 2026/07/18 13:12:25 | Custom Amount | **¥65.00** | SagiRastar | 👍👍👍 |
+| 2026/07/10 08:51:36 | Custom Amount | **¥63.00** | Leo | Great, very useful |
+| 2026/12/15 13:22:57 | Two cups of coffee ☕ | **¥60.00** | Pseud0nymer | Thanks for maintaining ☕️ |
+| 2026/12/01 18:21:00 | Two cups of coffee ☕ | **¥60.00** | Leo | Keep it up, keep it up |
+| 2026/08/13 09:35:34 | Two cups of coffee ☕ | **¥60.00** | Heintje | Bro, this thing is really well done |
 | 2026/06/20 13:16:56 | Two cups of coffee ☕ | **¥60.00** | 旭平 | Bro, you're amazing! You've cured my indecisiveness. All terminals sync in seconds, and it even supports OSS and Git backups! |
 | 2026/06/12 12:12:56 | Two cups of coffee ☕ | **¥60.00** | 陈威利 | 🐮 |
 | 2026/06/05 16:33:05 | Two cups of coffee ☕ | **¥60.00** | 風車轉啊轉 | Hope you keep updating and making it even better. |
@@ -61,6 +78,47 @@
 | 2026/01/09 16:34:10 | Two cups of coffee ☕ | **¥50.00** | 喆 | Thanks to the 'male bodhisattva' for the OB plugin that benefits everyone (^🙏^). A small token of appreciation. |
 | 2026/06/08 22:53:28 | Custom Amount | **¥38.00** | snklvm | Very easy to use, supporting it |
 | 2026/04/13 05:52:00 | Ko-fi Support | **$5.00** | joehwang | Nice work! |
+| 2026/12/23 12:56:20 | A cup of coffee ☕ | **¥30.00** | lazyjasck | Thank you for developing fast note sync. I hope it will continue to be updated in the future. |
+| 2026/12/21 09:19:01 | A cup of coffee ☕ | **¥30.00** | beyondx | The software is very useful. Thanks for sharing. |
+| 2026/12/20 21:03:06 | A cup of coffee ☕ | **¥30.00** | frank的OB | Please guide me on syncing. |
+| 2026/12/17 18:32:43 | A cup of coffee ☕ | **¥30.00** | Ethan Yan | The plugin is unbelievably useful |
+| 2026/12/07 22:03:02 | A cup of coffee ☕ | **¥30.00** | CCelia | Very useful, thanks! |
+| 2026/11/20 18:17:30 | A cup of coffee ☕ | **¥30.00** | liuy60 | Thank you very much |
+| 2026/11/16 19:49:18 | A cup of coffee ☕ | **¥30.00** | moveddown | The developer is truly awesome; this plugin has been a huge help to me |
+| 2026/11/15 22:21:27 | A cup of coffee ☕ | **¥30.00** | leo | Thanks for sharing |
+| 2026/11/01 21:44:43 | A cup of coffee ☕ | **¥30.00** | obsidian | Thanks for sharing |
+| 2026/10/14 10:49:16 | A cup of coffee ☕ | **¥30.00** | zxc | Very useful, please keep improving and updating [strong][strong] |
+| 2026/10/13 10:41:25 | A cup of coffee ☕ | **¥30.00** | kevin | FNS is really great, support the author! |
+| 2026/09/20 14:10:01 | A cup of coffee ☕ | **¥30.00** | 乐事薯片 | Thanks to the developer, you cured my note-selection difficulty; this software is awesome |
+| 2026/09/20 12:32:32 | A cup of coffee ☕ | **¥30.00** | hapy | Must give a thumbs up! |
+| 2026/09/19 10:40:32 | A cup of coffee ☕ | **¥30.00** | LXY | Thank you very much to the expert for open-sourcing this! |
+| 2026/09/11 23:38:49 | A cup of coffee ☕ | **¥30.00** | 暗室逢灯 | Thank you to the author for developing such a useful plugin. Great work! |
+| 2026/09/05 09:17:26 | A cup of coffee ☕ | **¥30.00** | yf | Hope it keeps getting better |
+| 2026/09/02 10:33:50 | A cup of coffee ☕ | **¥30.00** | Alan | When drinking water, do not forget those who dug the well |
+| 2026/08/27 22:20:59 | A cup of coffee ☕ | **¥30.00** | xv1 | Very useful (｡･ω･｡) |
+| 2026/08/26 14:22:30 | A cup of coffee ☕ | **¥30.00** | zhangyueyang | Convenient and useful, thank you to the author; it's not much money, but I still want to support it. |
+| 2026/08/24 01:06:26 | A cup of coffee ☕ | **¥30.00** | ssnz | Support |
+| 2026/08/19 10:34:54 | A cup of coffee ☕ | **¥30.00** | 支持开源 | The software is very useful, especially the recent versions. It supports my phone; there was an incomplete synchronization issue, and now it seems to no longer occur. |
+| 2026/08/17 09:31:15 | A cup of coffee ☕ | **¥30.00** | Mario Song | An astonishingly good plugin that saved me from dire straits |
+| 2026/08/13 14:41:31 | A cup of coffee ☕ | **¥30.00** | chuang | Thanks |
+| 2026/08/11 03:07:48 | A cup of coffee ☕ | **¥30.00** | Gin | Well done |
+| 2026/08/07 14:45:05 | A cup of coffee ☕ | **¥30.00** | 骑士 | Thank you for providing such a convenient tool |
+| 2026/08/03 09:38:36 | A cup of coffee ☕ | **¥30.00** | Yc | Thank you to the author. The plugin is very useful and still being updated. Thumbs up, hope you keep going! |
+| 2026/08/01 13:25:34 | A cup of coffee ☕ | **¥30.00** | mrduuuu | A small token of appreciation, thanks for developing it. Very useful, support support 👍👍 |
+| 2026/07/31 15:17:57 | A cup of coffee ☕ | **¥30.00** | 辣白菜 | Hey, let me buy you a coffee. This is the best Obsidian sync plugin |
+| 2026/07/24 17:12:51 | A cup of coffee ☕ | **¥30.00** | Chamjer | Thanks |
+| 2026/07/23 07:58:20 | A cup of coffee ☕ | **¥30.00** | 六 | Thank you to the author. Hope more people use it and support the author |
+| 2026/07/18 23:37:02 | A cup of coffee ☕ | **¥30.00** | GH.z | Supporting this! |
+| 2026/07/15 10:50:00 | A cup of coffee ☕ | **¥30.00** | 童莫离 | 🐮 |
+| 2026/07/10 18:08:44 | A cup of coffee ☕ | **¥30.00** | myqijin | Open source isn't easy, support the maintainer |
+| 2026/07/06 11:11:43 | A cup of coffee ☕ | **¥30.00** | 瘦瘦瘦 | Great work, well worth it |
+| 2026/07/05 10:44:14 | A cup of coffee ☕ | **¥30.00** | whslynn | Whoever invented this sync plugin is a genius |
+| 2026/07/04 10:16:49 | A cup of coffee ☕ | **¥30.00** | 鱼头 | The best multi-device sync experience so far, thank you for your effort! |
+| 2026/07/02 22:56:01 | A cup of coffee ☕ | **¥30.00** | DH | Thank you! Hope it keeps getting better |
+| 2026/06/30 15:26:12 | A cup of coffee ☕ | **¥30.00** | witter | The plugin is awesome, keep it up |
+| 2026/06/23 23:43:25 | A cup of coffee ☕ | **¥30.00** | 河公子 | Thank you for developing such great software! It solved a big problem for me |
+| 2026/06/23 19:00:43 | A cup of coffee ☕ | **¥30.00** | 大风刮过 | Supporting this 👍 |
+| 2026/06/23 18:21:20 | A cup of coffee ☕ | **¥30.00** | 孤独剑 | Thank you for your selfless dedication, very useful |
 | 2026/06/22 10:52:20 | A cup of coffee ☕ | **¥30.00** | buptxxn | Thanks to the expert. I've been using it for over a week, and it's very smooth. |
 | 2026/06/21 19:34:42 | A cup of coffee ☕ | **¥30.00** | liviter | The plugin is awesome. Thanks to the developer. Here's a small token of my appreciation. |
 | 2026/06/20 21:10:35 | A cup of coffee ☕ | **¥30.00** | JRS | Having coffee |
@@ -102,6 +160,8 @@
 | 2026/03/13 13:43:33 | Custom Tip | **¥29.00** | rocku | Great work, keep it up! |
 | 2026/02/24 18:36:51 | Custom Tip | **¥25.00** | 淇淇 | I've been unable to find an ideal synchronization solution for Obsidian. Thank you, author! Keep it up! |
 | 2026/05/07 23:37:44 | Custom Amount | **¥21.99** | 王东方 | Very professional and easy to use! Extremely useful! |
+| 2026/09/06 10:02:21 | Custom Amount | **¥20.00** | 龟苓膏 | Good stuff, support. |
+| 2026/07/30 19:43:16 | Custom Amount | **¥20.00** | 秋月 | Thank you, it's really useful; the cost of a cup of milk tea is too little to show my appreciation. |
 | 2026/06/10 13:27:09 | Custom Amount | **¥20.00** | 渤海飓风 | Thanks, the software is amazing. Instant sync. |
 | 2026/05/12 15:39:05 | Custom Amount | **¥20.00** | Justin | Support |
 | 2026/04/24 17:05:04 | A cup of coffee ☕ | **¥20.00** | 拾叁 | Very easy to use, supporting it |
@@ -166,8 +226,30 @@
 | 2026/01/03 22:44:43 | A cup of coffee ☕ | **¥20.00** | 姚朝伟 | Hope it gets better and better 👌🏻 |
 | 2026/01/03 14:58:43 | A cup of coffee ☕ | **¥20.00** | roao | Great sync solution, promising future! Thanks so much for open-sourcing it. Keep it up! |
 | 2026/05/25 22:34:35 | Custom Amount | **¥18.88** | IO | Development is not easy. It's very useful. Keep up the good work! |
+| 2026/10/12 16:23:22 | Custom Amount | **¥18.00** | 安新 | Thank you, expert! It's very convenient to use! |
 | 2026/03/11 09:58:20 | Custom Tip | **¥18.00** | 下鞅 | A small token of appreciation |
+| 2026/12/17 14:08:15 | Custom Amount | **¥15.00** | 狐那个苏 | Thank you, expert, for developing this for free. |
+| 2026/12/14 18:16:18 | Custom Amount | **¥15.00** | 成住坏空 | Thanks for the fns plugin |
+| 2026/09/15 03:19:12 | Custom Amount | **¥15.00** | yolodreamer | Supporting this! |
+| 2026/09/01 18:03:41 | Custom Amount | **¥15.00** | 香菜火锅(っ´▽｀)っ🍲 | Supporting this, it's great [thumbs up] |
+| 2026/07/22 15:26:02 | Custom Amount | **¥15.00** | 吃了我也可以 | Supporting this! |
 | 2026/06/05 15:49:08 | Custom Amount | **¥15.00** | kk | Thank you, author. |
+| 2026/08/07 17:39:07 | Custom Amount | **¥12.00** | 猫舍 | Thanks, keep it up, keep going |
+| 2026/12/15 22:34:53 | Custom Amount | **¥10.00** | 柴特 | Welcome back, wishing you peace and smooth sailing! |
+| 2026/12/03 12:39:57 | Custom Amount | **¥10.00** | 李 | Don't stop updating |
+| 2026/10/19 20:36:24 | Custom Amount | **¥10.00** | dont | Wonder when point-to-point encryption will be supported |
+| 2026/09/13 07:48:17 | Custom Amount | **¥10.00** | 虫虫 | The plugin is great, supporting it |
+| 2026/09/07 16:08:09 | Custom Amount | **¥10.00** | Berger | Thanks, it's not much money, just a small token of appreciation |
+| 2026/09/06 14:14:59 | Custom Amount | **¥10.00** | 周泊默 | Thank you so much, this solved my biggest problem with using ob, and the sync is very smooth, the author is awesome. |
+| 2026/08/25 10:34:33 | Custom Amount | **¥10.00** | Nemo | Great software, thanks for open source! |
+| 2026/08/19 15:52:37 | Custom Amount | **¥10.00** | 冬天不冷 | Thanks, the sync software is well made |
+| 2026/08/13 11:43:18 | Custom Amount | **¥10.00** | sixfeet | The author is awesome, directly a thunderous big share gave me a thunderous shock. I got it done in an hour and a half using the API, the author put a lot of care into it. |
+| 2026/08/10 09:52:02 | Custom Amount | **¥10.00** | crs | Trying it out, not sure if I can stick with it. Supporting it. |
+| 2026/07/22 23:02:43 | Custom Amount | **¥10.00** | Xavier | Very easy to use! Support! |
+| 2026/07/12 09:19:25 | Custom Amount | **¥10.00** | 阿潘 | Very easy to use, thanks |
+| 2026/07/09 23:12:05 | Custom Amount | **¥10.00** | 破产中年人 | Thanks for such great software |
+| 2026/07/07 10:50:38 | Custom Amount | **¥10.00** | sgteam | So easy to use, buying the boss a milk tea |
+| 2026/06/24 08:07:59 | Custom Amount | **¥10.00** | 特立独行的猪 | Keep it up, author!! |
 | 2026/06/23 12:03:31 | Custom Amount | **¥10.00** | 柴特 | Thank you for open-sourcing such great software. Cheers to the open-source community! |
 | 2026/06/21 09:48:52 | Custom Amount | **¥10.00** | laov | Supporting this! |
 | 2026/06/19 00:30:51 | Custom Amount | **¥10.00** | kk | Thanks, it's very useful. |
@@ -188,7 +270,9 @@
 | 2026/02/27 15:54:55 | Custom Tip | **¥10.00** | 柴特 | Thank you to the author for developing this, and for open-sourcing it. Wishing you continued success. |
 | 2026/02/23 15:34:53 | Custom Tip | **¥10.00** | Joe M | Thanks, it's even better than the official sync |
 | 2026/02/20 10:37:02 | Custom Tip | **¥10.00** | 羽山猫四叶 | Thanks for making such a convenient sync software |
+| 2026/09/17 00:08:48 | Custom Amount | **¥9.99** | 卡卡 | Thank you to the developers for your efforts |
 | 2026/06/14 16:34:05 | Custom Amount | **¥9.99** | Ling | Please do not write to the supported list. Also, is it possible to disable the supported list? |
+| 2026/09/13 11:45:07 | Custom Amount | **¥9.90** | 嚼可乐 | Let's get a cup of Luckin |
 | 2026/03/22 15:09:43 | Custom Tip | **¥9.90** | Shifuwang | Great software, thanks to the author. |
 | 2026/01/28 12:03:03 | Custom Tip | **¥9.90** | 华星 | Awesome 🐮 |
 | 2026/04/09 13:51:11 | Custom Tip | **¥8.88** | 散装白酒🍶 | Keep it up... This definitely has a bright future. I recommended it to friends and they all thought it was great. |
@@ -196,6 +280,13 @@
 | 2026/01/28 02:52:15 | Custom Tip | **¥8.88** | obsidian | Thanks for sharing |
 | 2026/05/31 21:50:43 | Custom Amount | **¥8.00** | 觏米 | Awesome! |
 | 2026/02/28 19:51:59 | Custom Tip | **¥8.00** | yang | Very complete, even the server interface looks great |
+| 2026/08/31 20:21:53 | Custom Amount | **¥6.66** | 胆子肥嘟嘟-美团版 | Well done! |
+| 2026/08/26 15:59:08 | Custom Amount | **¥6.66** | tangcat | Thank you for developing such a useful plugin |
+| 2026/07/27 09:28:54 | Custom Amount | **¥6.66** | SyKrys | Keep it up. |
+| 2026/07/25 22:12:29 | Custom Amount | **¥6.66** | SHARK | Thank you to the developer for carefully creating this tool, which effectively solves many pain points and exceeds expectations. Independent development takes a lot of effort; a small token of support, and I look forward to continued updates. |
+| 2026/07/20 22:22:02 | Custom Amount | **¥6.66** | ellis | Limited financial resources, thank you to the author |
+| 2026/07/15 15:15:12 | Custom Amount | **¥6.66** | 不知名 | Thanks for developing it!! |
+| 2026/07/04 10:47:20 | Custom Amount | **¥6.66** | lovewinner | nice! LaTeX rendering is now supported |
 | 2026/06/19 11:23:06 | Custom Amount | **¥6.66** | 666 | Amazing, super useful!! Keep it up! |
 | 2026/06/06 21:30:20 | Custom Amount | **¥6.66** | kunnyl | Thanks! Here are two bottles of happy soda 🥤🥤. Looking forward to even better things! |
 | 2026/06/03 19:11:55 | Custom Amount | **¥6.66** | MaybeLoveU | 👍 Very useful, supporting it! Recently found a conflict with the Quiet Outline plugin's cursor position recording. |
@@ -204,7 +295,21 @@
 | 2026/03/02 17:10:28 | Custom Tip | **¥6.66** | 马孔多的旅人 | Thanks for developing, the plugin is very useful and updates quickly [Thumbs Up] |
 | 2026/02/01 23:44:27 | Custom Tip | **¥6.66** | 爱你 | Love you |
 | 2026/01/09 22:22:25 | Custom Tip | **¥6.66** | kane | Great plugin, keep up the good work! |
+| 2026/11/02 11:07:14 | Custom Amount | **¥6.00** | momo | Thank you very much for the project you provided. Even beginners can easily deploy it through an agent, and the experience is very good |
 | 2026/05/15 20:32:03 | Custom Amount | **¥6.00** | bingzhen | Supporting as a student |
+| 2026/12/16 21:59:39 | Custom Amount | **¥5.00** | canti | Very useful, thanks for developing |
+| 2026/11/15 10:44:33 | Custom Amount | **¥5.00** | 无 | Thank you. |
+| 2026/10/11 14:15:53 | Custom Amount | **¥5.00** | 111 | I'm relatively broke lately, please enjoy some steamed buns |
+| 2026/08/30 00:51:23 | Custom Amount | **¥5.00** | wheregrassdreams | Give it a try |
+| 2026/07/24 10:49:49 | Custom Amount | **¥5.00** | coast | Thanks for developing, keep getting better! |
+| 2026/07/18 00:58:44 | Custom Amount | **¥5.00** | LW | Thanks for developing👏👏 |
+| 2026/07/17 19:35:26 | Custom Amount | **¥5.00** | Skyllocean | Thank you 🙏🏻 |
+| 2026/07/10 20:30:11 | Custom Amount | **¥5.00** | 王 | Supporting this! |
+| 2026/07/08 20:46:27 | Custom Amount | **¥5.00** | Deeelta | It's so well made, what else can I say, it's yours |
+| 2026/07/08 09:26:52 | Custom Amount | **¥5.00** | welong | Not much money, but I must support it, top-notch plugin. Absolutely awesome |
+| 2026/07/04 13:42:49 | Custom Amount | **¥5.00** | harry | 👏 |
+| 2026/07/03 15:08:23 | Custom Amount | **¥5.00** | Luffy | Thanks to the expert, it has helped me a lot. As a student, I can only offer a small token of appreciation |
+| 2026/06/24 23:21:14 | Custom Amount | **¥5.00** | DeathlessX | 666 |
 | 2026/05/19 01:34:54 | Custom Amount | **¥5.00** | SummerDay | Just installed, very smooth! |
 | 2026/05/17 22:51:12 | Custom Amount | **¥5.00** | 吉他及她 | 👍🏻 |
 | 2026/05/12 21:05:45 | Custom Amount | **¥5.00** | Eancen | Thank you 🙏 |
@@ -218,17 +323,29 @@
 | 2026/02/11 17:07:02 | Custom Tip | **¥5.00** | Acckion | Keep it up. |
 | 2026/01/11 14:20:34 | Custom Tip | **¥5.00** | 安宁 | Very useful. Hope you can implement Git support. |
 | 2026/04/18 16:59:14 | Custom Tip | **¥3.66** | jeremy | Keep developing and make great products. |
+| 2026/11/07 20:42:00 | Custom Amount | **¥3.00** | 1 | 1 |
+| 2026/11/02 17:43:10 | Custom Amount | **¥3.00** | zzmi | I'm a student and pretty broke, just a small token of support |
+| 2026/10/28 17:23:41 | Custom Amount | **¥3.00** | 111 | Thank you for the software you made |
+| 2026/08/23 14:44:13 | Custom Amount | **¥3.00** | 云梦 | Thank you very much, the plugin is very useful, and I hope it will continue to be maintained in the future. |
 | 2026/05/11 17:29:26 | Custom Amount | **¥3.00** | 1 | Not much, just a small token of appreciation. The plugin is great, thank you very much. |
 | 2026/05/02 15:26:57 | Custom Amount | **¥3.00** | 凭鱼跃 | Deployment successful and very useful. Thank you! |
 | 2026/02/23 17:47:46 | Custom Tip | **¥3.00** | LL | Happy New Year |
 | 2026/04/21 22:43:08 | Custom Tip | **¥2.88** | Skins | Very useful (òωó)👍 |
+| 2026/08/23 13:45:45 | Custom Amount | **¥2.55** | xavier | Greatness needs no words |
 | 2026/06/15 00:26:34 | Custom Amount | **¥2.33** | 叶子 | Very easy to use |
+| 2026/10/25 20:17:22 | Custom Amount | **¥2.00** | hushway | Great plugin, my ability is limited, just a small token of appreciation |
+| 2026/07/09 00:30:49 | Custom Amount | **¥2.00** | silly | Thanks, it works now |
 | 2026/06/05 14:41:29 | Custom Amount | **¥2.00** | 泽胜 | So easy to use, keep it up! ⬆️ |
 | 2026/05/30 21:41:41 | Custom Amount | **¥2.00** | shandawang | Very useful, support! |
 | 2026/05/26 16:34:29 | Custom Amount | **¥2.00** | 星河 | Useful |
 | 2026/05/16 20:39:53 | Custom Amount | **¥2.00** | Lychee | Thanks, this project is very useful!!! It updates frequently, and I hope the delete function will be improved. |
 | 2026/05/02 14:50:23 | Custom Amount | **¥2.00** | 竹尘居士 | Thank you. |
+| 2026/07/25 08:54:07 | Custom Amount | **¥1.88** | pan | A student here showing support, thank you for your plugin! |
 | 2026/06/03 09:42:23 | Custom Amount | **¥1.88** | ikkyu | Just here to show my support, please forgive me! |
+| 2026/11/14 21:30:04 | Custom Amount | **¥1.00** | AlexRemi | Thank you for providing such a convenient plugin [social social] |
+| 2026/08/21 00:27:17 | Custom Amount | **¥1.00** | ever7802 | Thank you. |
+| 2026/08/10 16:06:22 | Custom Amount | **¥1.00** | 奶龙 | Wow wow wow wow |
+| 2026/06/28 16:21:36 | Custom Amount | **¥1.00** | Dabin | The big shot is so awesome |
 | 2026/06/13 15:55:41 | Custom Amount | **¥1.00** | 李寒 | Thanks, very useful. Hope the project can be maintained long-term and continue to improve. |
 | 2026/05/19 17:16:10 | Custom Amount | **¥1.00** | 林儿响叮当 | Thank you for your development and open-source spirit. Your program has been very helpful to me. As a student with limited abilities, this is a small but heartfelt contribution of support from me. |
 | 2026/04/11 12:28:18 | Custom Tip | **¥1.00** | ke1078 | Give it a try |
@@ -238,4 +355,4 @@
 
 
 --- 
-*Last updated on: Tue, 23 Jun 2026 08:30:50 GMT*
+*Last updated on: Mon, 28 Dec 2026 23:49:31 GMT*
