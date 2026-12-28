@@ -183,7 +183,7 @@ func (s *gitSyncService) GetConfig(ctx context.Context, uid int64, vaultID int64
 func (s *gitSyncService) UpdateConfig(ctx context.Context, uid int64, params *dto.GitSyncConfigRequest) (*dto.GitSyncConfigDTO, error) {
 	// Validate Repository URL security and format
 	// 验证仓库 URL 的安全性和格式
-	if err := validateRepoURL(params.RepoURL); err != nil {
+	if err := validateRepoURL(params.RepoURL, s.gitConf.AllowedPrivateHosts); err != nil {
 		return nil, err
 	}
 
@@ -271,7 +271,7 @@ func (s *gitSyncService) DeleteConfig(ctx context.Context, uid int64, id int64) 
 func (s *gitSyncService) Validate(ctx context.Context, params *dto.GitSyncValidateRequest) error {
 	// Validate Repository URL security and format
 	// 验证仓库 URL 的安全性和格式
-	if err := validateRepoURL(params.RepoURL); err != nil {
+	if err := validateRepoURL(params.RepoURL, s.gitConf.AllowedPrivateHosts); err != nil {
 		return err
 	}
 
@@ -323,7 +323,9 @@ func (s *gitSyncService) Validate(ctx context.Context, params *dto.GitSyncValida
 
 // validateRepoURL validates git repository URL format and protocols to prevent file:// and SSRF
 // validateRepoURL 校验 git 仓库 URL 格式和协议，防止 file:// 及 SSRF 漏洞
-func validateRepoURL(rawURL string) error {
+// allowedPrivateHosts lists private hosts (hostname, IP or CIDR) that http/https URLs may use
+// allowedPrivateHosts 为允许 http/https URL 使用的内网地址（主机名、IP 或 CIDR）
+func validateRepoURL(rawURL string, allowedPrivateHosts []string) error {
 	if rawURL == "" {
 		return code.ErrorGitSyncValidateFailed.WithDetails("repository URL is empty")
 	}
@@ -364,23 +366,29 @@ func validateRepoURL(rawURL string) error {
 		if host == "" {
 			return code.ErrorGitSyncValidateFailed.WithDetails("invalid hostname in repository URL")
 		}
-		if isPrivateOrLocalHost(host) {
-			return code.ErrorGitSyncValidateFailed.WithDetails("private network access not allowed for repository URL")
+		if isBlockedPrivateHost(host, allowedPrivateHosts) {
+			return code.ErrorGitSyncValidateFailed.WithDetails("private network access not allowed for repository URL, an admin can allow the host with git.allowed-private-hosts in the server config")
 		}
 	}
 
 	return nil
 }
 
-// isPrivateOrLocalHost checks if hostname resolves to loopback or private ranges
-// isPrivateOrLocalHost 检查主机名是否解析为回环或私有 IP 网段
-func isPrivateOrLocalHost(host string) bool {
+// isBlockedPrivateHost checks if hostname is or resolves to a loopback or private IP that is not in allowed
+// isBlockedPrivateHost 检查主机名是否为（或解析为）未被 allowed 放行的回环或私有 IP
+func isBlockedPrivateHost(host string, allowed []string) bool {
+	for _, entry := range allowed {
+		if strings.EqualFold(strings.TrimSpace(entry), host) {
+			return false
+		}
+	}
+
 	if strings.ToLower(host) == "localhost" {
 		return true
 	}
 
 	if ip := net.ParseIP(host); ip != nil {
-		return isPrivateOrLocalIP(ip)
+		return isPrivateOrLocalIP(ip) && !isAllowedIP(ip, allowed)
 	}
 
 	ips, err := net.LookupIP(host)
@@ -389,7 +397,25 @@ func isPrivateOrLocalHost(host string) bool {
 	}
 
 	for _, ip := range ips {
-		if isPrivateOrLocalIP(ip) {
+		if isPrivateOrLocalIP(ip) && !isAllowedIP(ip, allowed) {
+			return true
+		}
+	}
+	return false
+}
+
+// isAllowedIP checks if ip matches an IP or CIDR entry in allowed
+// isAllowedIP 检查 ip 是否匹配 allowed 中的 IP 或 CIDR
+func isAllowedIP(ip net.IP, allowed []string) bool {
+	for _, entry := range allowed {
+		entry = strings.TrimSpace(entry)
+		if allowedIP := net.ParseIP(entry); allowedIP != nil {
+			if allowedIP.Equal(ip) {
+				return true
+			}
+			continue
+		}
+		if _, network, err := net.ParseCIDR(entry); err == nil && network.Contains(ip) {
 			return true
 		}
 	}
