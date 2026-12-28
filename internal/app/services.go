@@ -1,12 +1,17 @@
 package app
 
 import (
+	"net/url"
+	"path/filepath"
+	"strings"
+
 	"github.com/haierkeys/fast-note-sync-service/internal/service"
 	"go.uber.org/zap"
 )
 
 // Services encapsulates all business service instances
 type Services struct {
+	HealthService      service.HealthService
 	VaultService       service.VaultService
 	NoteService        service.NoteService
 	UserService        service.UserService
@@ -89,5 +94,40 @@ func initServices(cfg *AppConfig, infra *Infra, repos *Repositories, logger *zap
 	s.NoteLinkService = service.NewNoteLinkService(repos.NoteLinkRepo, repos.NoteRepo, s.VaultService)
 	s.CloudflareService = service.NewCloudflareService(logger)
 
+	if healthDir := healthStateDir(cfg.Database.Path); healthDir != "" {
+		s.HealthService = service.NewHealthService(healthDir, logger)
+	}
 	return s
+}
+
+func isInMemorySQLitePath(dbPath string) bool {
+	trimmed := strings.TrimSpace(dbPath)
+	if trimmed == "" {
+		return false
+	}
+	lower, _, _ := strings.Cut(strings.ToLower(trimmed), "#")
+	pathPart, queryPart, hasQuery := strings.Cut(lower, "?")
+	if pathPart == ":memory:" || pathPart == "file::memory:" {
+		return true
+	}
+	if hasQuery {
+		values, _ := url.ParseQuery(queryPart)
+		for _, mode := range values["mode"] {
+			if mode == "memory" {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func healthStateDir(dbPath string) string {
+	if isInMemorySQLitePath(dbPath) {
+		return ""
+	}
+	trimmed := strings.TrimSpace(dbPath)
+	if trimmed == "" {
+		trimmed = filepath.Join("storage", "database", "db.sqlite3")
+	}
+	return filepath.Join(filepath.Dir(trimmed), "health")
 }
