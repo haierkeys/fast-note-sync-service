@@ -247,7 +247,8 @@ type NoteDTO struct {
 	UpdatedTimestamp int64      `json:"lastTime"`                       // Record update timestamp // 记录更新时间戳
 	UpdatedAt        timex.Time `json:"updatedAt"`                      // Updated at time // 更新时间
 	CreatedAt        timex.Time `json:"createdAt"`                      // Created at time // 创建时间
-	Revision         int64 `json:"revision" form:"revision"` // Concurrency revision for conditional writes // 条件写入使用的版本号
+	Revision         int64      `json:"revision" form:"revision"`         // Concurrency revision for conditional writes // 条件写入使用的版本号
+	Unchanged        bool       `json:"-" form:"-"`                       // Set by Delete when record was missing or already deleted (no write happened) // 由 Delete 设置：记录不存在或已是删除状态，本次未写库
 }
 
 // NoteNoContentDTO Note DTO without content

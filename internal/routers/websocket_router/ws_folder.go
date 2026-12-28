@@ -168,6 +168,10 @@ func (h *FolderWSHandler) doFolderSync(c *pkgapp.WebsocketClient, params *dto.Fo
 					continue
 				}
 				cDelFoldersKeys[delFolder.PathHash] = struct{}{}
+				// 与单条删除入口一致：幂等删除只保留排除记录，不重复广播。
+				if folder.Unchanged {
+					continue
+				}
 				// Broadcast deletion to other clients
 				c.BroadcastResponse(code.Success.WithData(
 					dto.FolderSyncDeleteMessage{
@@ -179,21 +183,8 @@ func (h *FolderWSHandler) doFolderSync(c *pkgapp.WebsocketClient, params *dto.Fo
 					},
 				).WithVault(params.Vault).WithContext(params.Context), true, FolderSyncDelete)
 			} else {
-				h.App.Logger().Debug("websocket_router.folder.FolderSync.FolderService.Get check failed (not found or already deleted), broadcasting delete anyway",
-					zap.String(logpkg.FieldTraceID, c.TraceID),
-					zap.String("pathHash", delFolder.PathHash))
-
+				// 不存在或已删除：仍排除客户端主动删除的路径，但不向其他端广播。
 				cDelFoldersKeys[delFolder.PathHash] = struct{}{}
-				// Broadcast deletion with available info
-				c.BroadcastResponse(code.Success.WithData(
-					dto.FolderSyncDeleteMessage{
-						Path:             delFolder.Path,
-						PathHash:         delFolder.PathHash,
-						Ctime:            0,
-						Mtime:            0,
-						UpdatedTimestamp: 0,
-					},
-				).WithVault(params.Vault).WithContext(params.Context), true, FolderSyncDelete)
 			}
 
 		}
@@ -437,6 +428,10 @@ func (h *FolderWSHandler) FolderDelete(c *pkgapp.WebsocketClient, msg *pkgapp.We
 		Path:     folder.Path,
 		PathHash: folder.PathHash,
 	}).WithVault(params.Vault).WithContext(params.Context), string(FolderDeleteAck))
+	// 记录不存在或已删除（幂等重复删除）：只回 Ack，不广播，避免向其他设备重复下发删除
+	if folder.Unchanged {
+		return
+	}
 	c.BroadcastResponse(code.Success.WithData(
 		dto.FolderSyncDeleteMessage{
 			Path:             folder.Path,

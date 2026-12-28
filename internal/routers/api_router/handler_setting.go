@@ -150,6 +150,12 @@ func (h *SettingHandler) Delete(c *gin.Context) {
 	}
 
 	response.ToResponse(code.Success)
+
+	// 幂等重复删除未写库时不再向其他设备广播删除
+	if res.Unchanged {
+		return
+	}
+
 	h.WSS.BroadcastToUser(uid, code.Success.WithData(dto.SettingSyncDeleteMessage{
 		Path:             res.Path,
 		PathHash:         res.PathHash,
