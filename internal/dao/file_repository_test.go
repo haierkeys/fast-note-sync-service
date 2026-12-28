@@ -142,3 +142,61 @@ func TestFileRepository_Update_RenameFailure_AbortsBeforeDBWrite(t *testing.T) {
 	require.NotNil(t, got)
 	assert.Equal(t, "content-hash-b-v1", got.ContentHash, "DB row must not have been overwritten when rename failed")
 }
+
+// TestFileRepository_Update_UploadMovesTempFile 验证非删除更新仍将上传临时文件移动到标准路径。
+func TestFileRepository_Update_UploadMovesTempFile(t *testing.T) {
+	fileRepo, cleanup := setupFileRepoTestEnv(t)
+	defer cleanup()
+	ctx := context.Background()
+	created, err := fileRepo.Create(ctx, &domain.File{
+		VaultID: 1, Path: "upload.png", PathHash: "upload-hash",
+		ContentHash: "old-hash", Action: domain.FileActionCreate,
+	}, 1)
+	require.NoError(t, err)
+	finalPath := created.SavePath
+	tempPath := filepath.Join(t.TempDir(), "upload.dat")
+	require.NoError(t, os.WriteFile(tempPath, []byte("new content"), 0600))
+	created.SavePath = tempPath
+	created.Action = domain.FileActionModify
+	created.ContentHash = "new-hash"
+
+	updated, err := fileRepo.Update(ctx, created, 1)
+	require.NoError(t, err)
+	require.Equal(t, finalPath, updated.SavePath)
+	content, err := os.ReadFile(finalPath)
+	require.NoError(t, err)
+	require.Equal(t, "new content", string(content))
+	_, err = os.Stat(tempPath)
+	require.True(t, os.IsNotExist(err), "临时文件应已移动")
+	stored, err := fileRepo.GetByPathHash(ctx, created.PathHash, 1, 1)
+	require.NoError(t, err)
+	require.Equal(t, "new-hash", stored.ContentHash)
+	require.Equal(t, domain.FileActionModify, stored.Action)
+}
+
+// TestFileRepository_Update_DeleteWithMissingStorage 验证存储文件缺失时删除附件只写墓碑，不尝试移动文件（#449）。
+func TestFileRepository_Update_DeleteWithMissingStorage(t *testing.T) {
+	fileRepo, cleanup := setupFileRepoTestEnv(t)
+	defer cleanup()
+	ctx := context.Background()
+	created, err := fileRepo.Create(ctx, &domain.File{
+		VaultID: 1, Path: "assets/missing.png", PathHash: "missing-hash",
+		ContentHash: "content-hash", Action: domain.FileActionCreate,
+	}, 1)
+	require.NoError(t, err)
+	loaded, err := fileRepo.GetByPathHash(ctx, created.PathHash, 1, 1)
+	require.NoError(t, err)
+	require.NotEmpty(t, loaded.SavePath)
+	_, statErr := os.Stat(loaded.SavePath)
+	require.True(t, os.IsNotExist(statErr), "存储文件必须不存在")
+
+	loaded.Action = domain.FileActionDelete
+	loaded.Rename = 0
+	updated, err := fileRepo.Update(ctx, loaded, 1)
+	require.NoError(t, err)
+	require.Equal(t, domain.FileActionDelete, updated.Action)
+	stored, err := fileRepo.GetByPathHash(ctx, loaded.PathHash, 1, 1)
+	require.NoError(t, err)
+	require.Equal(t, domain.FileActionDelete, stored.Action)
+	require.Zero(t, stored.Rename)
+}
