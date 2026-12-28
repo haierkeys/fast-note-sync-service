@@ -39,6 +39,17 @@ func (h *SettingWSHandler) SettingModify(c *pkgapp.WebsocketClient, msg *pkgapp.
 		return
 	}
 
+	// Silently ignore OS junk files with LastTime: 0 Ack without advancing the sync cursor.
+	// 静默忽略系统垃圾文件并回 LastTime: 0 的 Ack，不推进同步游标。
+	if h.rejectsSystemJunk(params.Path) {
+		h.logSystemJunkIgnored(c, "SettingModify", params.Path)
+		c.ToResponse(code.Success.WithData(dto.SettingModifyAckMessage{
+			Path:     params.Path,
+			PathHash: params.PathHash,
+		}).WithVault(params.Vault).WithContext(params.Context), string(SettingModifyAck))
+		return
+	}
+
 	ctx := c.Context()
 
 	pkgapp.NoteModifyLog(c.TraceID, c.User.UID, "SettingModify", params.Path, params.Vault)
@@ -105,6 +116,14 @@ func (h *SettingWSHandler) SettingModifyCheck(c *pkgapp.WebsocketClient, msg *pk
 	valid, errs := c.BindAndValidWithAction(msg.Type, msg.Data, params)
 	if !valid {
 		h.respondErrorWithData(c, code.ErrorInvalidParams.WithDetails(errs.ErrorsToString()), errs, errs.MapsToString(), "websocket_router.setting.SettingModifyCheck.BindAndValid", msg)
+		return
+	}
+
+	// Silently return SuccessNoUpdate for OS junk files instead of asking the client to upload.
+	// 对系统垃圾文件静默返回 SuccessNoUpdate，不要求客户端上传。
+	if h.rejectsSystemJunk(params.Path) {
+		h.logSystemJunkIgnored(c, "SettingModifyCheck", params.Path)
+		c.ToResponse(code.SuccessNoUpdate.WithVault(params.Vault))
 		return
 	}
 
@@ -498,6 +517,11 @@ func (h *SettingWSHandler) doSettingSync(c *pkgapp.WebsocketClient, params *dto.
 						// 将消息添加到队列而非立即发送
 						// 服务端文件 mtime 小于链接端文件 mtime，则通知连接端更新
 						// 将消息添加到队列而非立即发送
+						// Skip system junk files when enabled; server-newer delivery above is untouched.
+						// 开关开启时跳过系统垃圾文件上传请求；上方服务端较新下发不受影响。
+						if !h.requestUpload(s.Path) {
+							continue
+						}
 						messageQueue = append(messageQueue, dto.WSQueuedMessage{
 						Context: params.Context,
 							Action: SettingSyncNeedUpload,
@@ -552,6 +576,11 @@ func (h *SettingWSHandler) doSettingSync(c *pkgapp.WebsocketClient, params *dto.
 	hasWritePermission := pkgapp.VerifyPermissions(c.Scope, "ws", c.ClientType(), "config_w")
 	for pathHash := range cSettingsKeys {
 		s := cSettings[pathHash]
+		// Do not ask the client to upload OS junk files when filtering is enabled.
+		// 开启过滤时不要求客户端上传系统垃圾文件。
+		if !h.requestUpload(s.Path) {
+			continue
+		}
 		// Add message to queue instead of sending immediately
 		// 将消息添加到队列而非立即发送
 		if hasWritePermission {

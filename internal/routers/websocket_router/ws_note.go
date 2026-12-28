@@ -79,6 +79,16 @@ func (h *NoteWSHandler) NoteModify(c *pkgapp.WebsocketClient, msg *pkgapp.WebSoc
 		c.ToResponse(code.ErrorInvalidParams.WithDetails("ctime is required"))
 		return
 	}
+	// Silently ignore OS junk files with LastTime: 0 Ack so the client drains pendingNoteModifies without advancing the cursor.
+	// 静默忽略系统垃圾文件并回 LastTime: 0 的 Ack，使客户端消费 pendingNoteModifies 且不推进游标。
+	if h.rejectsSystemJunk(params.Path) {
+		h.logSystemJunkIgnored(c, "NoteModify", params.Path)
+		c.ToResponse(code.Success.WithData(dto.NoteModifyAckMessage{
+			Path:     params.Path,
+			PathHash: params.PathHash,
+		}).WithVault(params.Vault).WithContext(params.Context), string(NoteModifyAck))
+		return
+	}
 
 	pkgapp.NoteModifyLog(c.TraceID, c.User.UID, "NoteModify", params.Path, params.Vault)
 
@@ -534,6 +544,13 @@ func (h *NoteWSHandler) NoteModifyCheck(c *pkgapp.WebsocketClient, msg *pkgapp.W
 		h.respondErrorWithData(c, code.ErrorInvalidParams.WithDetails(errs.ErrorsToString()), errs, errs.MapsToString(), "websocket_router.note.NoteModifyCheck.BindAndValid", msg)
 		return
 	}
+	// Silently return SuccessNoUpdate for OS junk files instead of asking the client to upload.
+	// 对系统垃圾文件静默返回 SuccessNoUpdate，不要求客户端上传。
+	if h.rejectsSystemJunk(params.Path) {
+		h.logSystemJunkIgnored(c, "NoteModifyCheck", params.Path)
+		c.ToResponse(code.SuccessNoUpdate.WithVault(params.Vault))
+		return
+	}
 
 	ctx := c.Context()
 
@@ -682,6 +699,17 @@ func (h *NoteWSHandler) NoteRename(c *pkgapp.WebsocketClient, msg *pkgapp.WebSoc
 	valid, errs := c.BindAndValidWithAction(msg.Type, msg.Data, params)
 	if !valid {
 		h.respondErrorWithData(c, code.ErrorInvalidParams.WithDetails(errs.ErrorsToString()), errs, errs.MapsToString(), "websocket_router.note.NoteRename.BindAndValid", msg)
+		return
+	}
+
+	// Only check the new path: renaming a junk entry to a normal name stays allowed.
+	// 仅检查新路径：允许将垃圾条目改名为正常名称；改名为垃圾名时静默回 LastTime: 0 的 Ack。
+	if h.rejectsSystemJunk(params.Path) {
+		h.logSystemJunkIgnored(c, "NoteRename", params.Path)
+		c.ToResponse(code.Success.WithData(dto.NoteRenameAckMessage{
+			Path:     params.Path,
+			PathHash: params.PathHash,
+		}).WithVault(params.Vault).WithContext(params.Context), string(NoteRenameAck))
 		return
 	}
 
@@ -1076,6 +1104,11 @@ func (h *NoteWSHandler) doNoteSync(c *pkgapp.WebsocketClient, params *dto.NoteSy
 						// When ignore time and merge or manual merge, register those needing merge, notify client to upload note
 						//当忽略时间并合并或手动合并时,登记需要合并的, 通知客户端上传笔记
 						case "ignoreTimeMerge", "manualMerge":
+							// Skip system junk files before registering merge tracking or requesting upload.
+							// 登记合并表与请求上传前跳过系统垃圾文件。
+							if !h.requestUpload(note.Path) {
+								continue
+							}
 
 							c.DiffMergePathsMu.Lock()
 							c.DiffMergePaths[note.Path] = pkgapp.DiffMergeEntry{CreatedAt: time.Now()}
@@ -1120,6 +1153,11 @@ func (h *NoteWSHandler) doNoteSync(c *pkgapp.WebsocketClient, params *dto.NoteSy
 					} else {
 						// Client note is newer than server, notify client to upload note
 						// 客户端笔记 比服务端笔记新, 通知客户端上传笔记
+						// Skip system junk files before registering merge tracking or requesting upload.
+						// 登记合并表与请求上传前跳过系统垃圾文件。
+						if !h.requestUpload(note.Path) {
+							continue
+						}
 
 						if c.OfflineSyncStrategy() == "ignoreTimeMerge" || c.OfflineSyncStrategy() == "newTimeMerge" || c.OfflineSyncStrategy() == "manualMerge" {
 							c.DiffMergePathsMu.Lock()
@@ -1185,6 +1223,11 @@ func (h *NoteWSHandler) doNoteSync(c *pkgapp.WebsocketClient, params *dto.NoteSy
 	if len(cNotesKeys) > 0 {
 		for pathHash := range cNotesKeys {
 			note := cNotes[pathHash]
+			// Do not ask the client to upload OS junk files when filtering is enabled.
+			// 开启过滤时不要求客户端上传系统垃圾文件。
+			if !h.requestUpload(note.Path) {
+				continue
+			}
 
 			if c.OfflineSyncStrategy() == "ignoreTimeMerge" || c.OfflineSyncStrategy() == "newTimeMerge" || c.OfflineSyncStrategy() == "manualMerge" {
 				c.DiffMergePathsMu.Lock()

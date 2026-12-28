@@ -161,6 +161,16 @@ func (h *FileWSHandler) FileUploadCheck(c *pkgapp.WebsocketClient, msg *pkgapp.W
 		c.ToResponse(code.ErrorInvalidPath)
 		return
 	}
+	// Silently ignore OS junk files with LastTime: 0 Ack so the client releases its concurrency slot without advancing the sync cursor.
+	// 静默忽略系统垃圾文件并回 LastTime: 0 的 Ack，使客户端释放并发槽位且不推进同步游标。
+	if h.rejectsSystemJunk(params.Path) {
+		h.logSystemJunkIgnored(c, "FileUploadCheck", params.Path)
+		c.ToResponse(code.Success.WithData(dto.FileUploadAckMessage{
+			Path:     params.Path,
+			PathHash: params.PathHash,
+		}).WithVault(params.Vault).WithContext(params.Context), string(FileUploadAck))
+		return
+	}
 
 	ctx := c.Context()
 
@@ -532,6 +542,17 @@ func (h *FileWSHandler) FileRename(c *pkgapp.WebsocketClient, msg *pkgapp.WebSoc
 	valid, errs := c.BindAndValidWithAction(msg.Type, msg.Data, params)
 	if !valid {
 		h.respondErrorWithData(c, code.ErrorInvalidParams.WithDetails(errs.ErrorsToString()), errs, errs.MapsToString(), "websocket_router.file.FileRename.BindAndValid", msg)
+		return
+	}
+
+	// Only check the new path: renaming a junk entry to a normal name stays allowed.
+	// 仅检查新路径：允许将垃圾条目改名为正常名称；改名为垃圾名时静默回 LastTime: 0 的 Ack。
+	if h.rejectsSystemJunk(params.Path) {
+		h.logSystemJunkIgnored(c, "FileRename", params.Path)
+		c.ToResponse(code.Success.WithData(dto.FileRenameAckMessage{
+			Path:     params.Path,
+			PathHash: params.PathHash,
+		}).WithVault(params.Vault).WithContext(params.Context), string(FileRenameAck))
 		return
 	}
 
@@ -997,6 +1018,11 @@ func (h *FileWSHandler) doFileSync(c *pkgapp.WebsocketClient, params *dto.FileSy
 						needModifyCount++
 					} else {
 						// 服务端修改时间比客户端旧, 通知客户端上传文件
+						// Skip system junk files when enabled; server-newer delivery above is untouched.
+						// 开关开启时跳过系统垃圾文件上传请求；上方服务端较新下发不受影响。
+						if !h.requestUpload(file.Path) {
+							continue
+						}
 						if pkgapp.VerifyPermissions(c.Scope, "ws", c.ClientType(), "file_w") {
 							session, ferr := h.handleFileUploadSessionCreate(c, params.Vault, cFile.Path, cFile.PathHash, cFile.ContentHash, cFile.Size, file.Ctime, cFile.Mtime, params.Context)
 							if ferr != nil {
@@ -1080,26 +1106,35 @@ func (h *FileWSHandler) doFileSync(c *pkgapp.WebsocketClient, params *dto.FileSy
 		if params.LastTime > 0 {
 			paths := make([]string, 0, len(cFilesKeys))
 			for pathHash := range cFilesKeys {
-				if file := cFiles[pathHash]; file.Path != "" {
+				if file := cFiles[pathHash]; file.Path != "" && h.requestUpload(file.Path) {
 					paths = append(paths, file.Path)
 				}
 			}
-			metaMap, metaErr := fileService.GetPathsMetaBatch(ctx, c.User.UID, params.Vault, paths)
-			if metaErr != nil {
-				// 查询失败退回原有行为：当作服务端没有，照旧要求上传
-				// On query failure fall back to the old behavior: treat as missing and request upload
-				h.App.Logger().Warn("websocket_router.file.FileSync.GetPathsMetaBatch",
-					zap.String(logger.FieldTraceID, c.TraceID),
-					zap.Int64(logger.FieldUID, c.User.UID),
-					zap.Error(metaErr))
-			} else {
-				serverFiles = metaMap
+			// Skip batch query when all out-of-window entries were filtered out (e.g. only OS junk files).
+			// 当窗口外条目全部被过滤（如仅剩系统垃圾文件）时跳过批量查库，避免每轮增量同步无意义查询。
+			if len(paths) > 0 {
+				metaMap, metaErr := fileService.GetPathsMetaBatch(ctx, c.User.UID, params.Vault, paths)
+				if metaErr != nil {
+					// 查询失败退回原有行为：当作服务端没有，照旧要求上传
+					// On query failure fall back to the old behavior: treat as missing and request upload
+					h.App.Logger().Warn("websocket_router.file.FileSync.GetPathsMetaBatch",
+						zap.String(logger.FieldTraceID, c.TraceID),
+						zap.Int64(logger.FieldUID, c.User.UID),
+						zap.Error(metaErr))
+				} else {
+					serverFiles = metaMap
+				}
 			}
 		}
 
 		hasWritePermission := pkgapp.VerifyPermissions(c.Scope, "ws", c.ClientType(), "file_w")
 		for pathHash := range cFilesKeys {
 			file := cFiles[pathHash]
+			// Do not ask the client to upload OS junk files when filtering is enabled.
+			// 开启过滤时不要求客户端上传系统垃圾文件。
+			if !h.requestUpload(file.Path) {
+				continue
+			}
 			// 客户端带了路径时按路径核对，路径哈希碰撞的两条不同路径不会互相顶替；
 			// 老客户端没带路径时不做比对。
 			// When the client supplied a path, match by path so colliding paths

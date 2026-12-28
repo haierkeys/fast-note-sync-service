@@ -112,6 +112,16 @@ app:
   # 下行同步流水线窗口大小（0 = 禁用窗口，退回逐页 stop-and-wait，作为运行时回滚开关）
   # Download sync pipeline window size (0 = disable window, fall back to per-page stop-and-wait; runtime rollback switch)
   pipeline-window-down: 4
+  # 是否在 WebSocket 上传/改名方向静默过滤系统垃圾文件（.DS_Store、Thumbs.db、desktop.ini、._*），默认 false，与旧版本行为一致。
+  # 开启后 WebSocket 写/改名入口命中这些文件时静默忽略并返回 LastTime: 0 的 Ack（不报错、不落库、不广播、不推进同步游标），
+  # 同步清单比对也不再要求客户端上传它们；服务端已有存量垃圾条目仍可正常下发、读取、删除及改名为正常名称。
+  # 仅按末段文件名判断，用户自己创建的同名文件也会被过滤。
+  # Whether to silently filter OS junk files (.DS_Store, Thumbs.db, desktop.ini, ._*) on WebSocket upload/rename.
+  # Defaults to false, matching older versions. When enabled, WebSocket write/rename entry points ignore these files
+  # silently and reply with a LastTime: 0 Ack (no error, no DB write, no broadcast, cursor not advanced), and sync
+  # manifests no longer ask the client to upload them. Existing server-side junk entries remain deliverable, readable,
+  # deletable, and renamable to normal names. Matching is by the final filename segment only.
+  sync-exclude-system-junk: false
   # Worker Pool 最大工作协程数
   # Worker Pool maximum number of worker goroutines
   worker-pool-max-workers: 100

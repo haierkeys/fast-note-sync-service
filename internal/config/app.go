@@ -103,6 +103,13 @@ type AppSettings struct {
 	// PipelineWindowDown pv>=2 连接协商的下行滑动窗口大小；0 表示禁用窗口（stop-and-wait，与 3.6.0 前行为一致）。读取处钳制到 [0,16]。
 	// 与 PipelineWindowUp 相同的「显式 0 vs 未写」原因，使用 *int。
 	PipelineWindowDown *int `yaml:"pipeline-window-down" default:"4"`
+	SyncExcludeSystemJunk *bool `yaml:"sync-exclude-system-junk" default:"false"` // Reject/ignore OS junk files (.DS_Store, Thumbs.db, desktop.ini, "._*") on WebSocket upload/rename when true; *bool avoids defaults.Set overwriting explicit false // 开启后在 WebSocket 上传/改名入口静默过滤系统垃圾文件（.DS_Store、Thumbs.db、desktop.ini、"._*"），默认 false；使用 *bool 避免 defaults.Set 覆盖显式 false
+}
+
+// SyncExcludeSystemJunkEnabled reports whether OS junk files are filtered on WebSocket upload/rename entry points.
+// SyncExcludeSystemJunkEnabled 返回是否在 WebSocket 上传/改名入口过滤系统垃圾文件（nil 时回退为 false）。
+func (a AppSettings) SyncExcludeSystemJunkEnabled() bool {
+	return a.SyncExcludeSystemJunk != nil && *a.SyncExcludeSystemJunk
 }
 
 // clampWindow clamps a pipeline window size to [0, max]; negative values are treated as 0

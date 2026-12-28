@@ -10,6 +10,8 @@ import (
 	"github.com/haierkeys/fast-note-sync-service/internal/app"
 	pkgapp "github.com/haierkeys/fast-note-sync-service/pkg/app"
 	"github.com/haierkeys/fast-note-sync-service/pkg/code"
+	"github.com/haierkeys/fast-note-sync-service/pkg/logger"
+	"github.com/haierkeys/fast-note-sync-service/pkg/util"
 	"go.uber.org/zap"
 )
 
@@ -176,6 +178,54 @@ func (h *WSHandler) respondErrorWithData(c *pkgapp.WebsocketClient, codeErr *cod
 
 	// Original logic (backward compatible) // 原有逻辑（向后兼容）
 	c.ToResponse(codeErr.WithDetails(err.Error()).WithData(data))
+}
+
+// systemJunkFiltered is the nil-safe core that reports whether the system junk filter
+// is enabled in cfg and path matches an OS junk file.
+// systemJunkFiltered 是 nil 安全的核心判定：配置开启了系统垃圾文件过滤且路径匹配时返回 true。
+func systemJunkFiltered(cfg *app.AppConfig, path string) bool {
+	return cfg != nil && cfg.App.SyncExcludeSystemJunkEnabled() && util.IsSystemJunkFile(path)
+}
+
+// rejectsSystemJunk reports whether a WebSocket write/check/rename entry point should
+// silently ignore this path. Only create/overwrite/check entry points and rename target
+// paths may call this; delete, restore and read handlers must not.
+// rejectsSystemJunk 返回 WebSocket 写/检查/改名入口是否应静默忽略该路径。
+// 仅限新建/覆盖/检查入口与改名目标路径调用；删除、恢复与读取处理器不得调用。
+func (h *WSHandler) rejectsSystemJunk(path string) bool {
+	if h == nil || h.App == nil {
+		return false
+	}
+	return systemJunkFiltered(h.App.Config(), path)
+}
+
+// requestUpload reports whether a sync comparison may ask the client to upload this path.
+// Returns true when the switch is off (or h/App is nil) and false only for junk paths while enabled.
+// requestUpload 返回同步比对是否可以要求客户端上传该路径。
+// 开关关闭（或 h/App 为 nil）时返回 true；仅在开启且命中垃圾路径时返回 false。
+func (h *WSHandler) requestUpload(path string) bool {
+	return !h.rejectsSystemJunk(path)
+}
+
+// logSystemJunkIgnored logs a silently ignored WebSocket system junk write/check/rename event.
+// logSystemJunkIgnored 记录被静默忽略的 WebSocket 系统垃圾文件写/检查/改名事件。
+func (h *WSHandler) logSystemJunkIgnored(c *pkgapp.WebsocketClient, action, path string) {
+	if h == nil || h.App == nil || h.App.Logger() == nil {
+		return
+	}
+	var traceID string
+	var uid int64
+	if c != nil {
+		traceID = c.TraceID
+		if c.User != nil {
+			uid = c.User.UID
+		}
+	}
+	h.App.Logger().Info("websocket write ignored: system junk file",
+		zap.String(logger.FieldTraceID, traceID),
+		zap.Int64(logger.FieldUID, uid),
+		zap.String("action", action),
+		zap.String(logger.FieldPath, path))
 }
 
 // GetTraceID retrieves Trace ID from WebSocket client
