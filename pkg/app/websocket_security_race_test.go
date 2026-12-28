@@ -226,7 +226,7 @@ type handshakeApp struct {
 
 // ToResponse checks this flag before choosing the outbound frame format and writing.
 func (s *handshakeApp) IsReturnSuccess() bool {
-	s.negotiatedBeforeSend.Store(s.client.UseProtobuf())
+	s.negotiatedBeforeSend.Store(s.client.acceptsProtobuf() && !s.client.UseProtobuf())
 	return true
 }
 

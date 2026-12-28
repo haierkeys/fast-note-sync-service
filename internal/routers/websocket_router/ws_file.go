@@ -539,19 +539,27 @@ func (h *FileWSHandler) FileUploadChunkBinary(c *pkgapp.WebsocketClient, data []
 
 	if err != nil {
 		if errors.Is(err, code.ErrorStaleReviveRejected) {
+			session.mu.Lock()
+			stalePath := session.Path
+			stalePathHash := session.PathHash
+			staleVault := session.Vault
+			staleCtx := session.Context
+			staleCtime := session.Ctime
+			staleMtime := session.Mtime
+			staleSize := session.Size
+			session.mu.Unlock()
 			c.ToResponse(code.Success.WithData(dto.FileUploadAckMessage{
-				Path:     session.Path,
-				PathHash: session.PathHash,
-			}).WithVault(session.Vault).WithContext(session.Context), string(FileUploadAck))
+				Path:     stalePath,
+				PathHash: stalePathHash,
+			}).WithVault(staleVault).WithContext(staleCtx), string(FileUploadAck))
 			c.ToResponse(code.Success.WithData(dto.FileSyncDeleteMessage{
-				Path:     session.Path,
-				PathHash: session.PathHash,
-				Ctime:    session.Ctime,
-				Mtime:    session.Mtime,
-				Size:     session.Size,
-			}).WithVault(session.Vault).WithContext(session.Context), string(FileSyncDelete))
-			c.Server.RemoveSession(c.User.ID, session.ID)
-			session.Cleanup()
+				Path:     stalePath,
+				PathHash: stalePathHash,
+				Ctime:    staleCtime,
+				Mtime:    staleMtime,
+				Size:     staleSize,
+			}).WithVault(staleVault).WithContext(staleCtx), string(FileSyncDelete))
+			session.abortCompletion(c)
 			return
 		}
 		// Clean up session and temp file on UploadComplete failure to avoid leaking temp files & zombie sessions

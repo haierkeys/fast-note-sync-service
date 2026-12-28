@@ -148,7 +148,7 @@ func (h *NoteHandler) List(c *gin.Context) {
 		}
 		rows, err := h.App.GetNoteService(h.getClientInfo(c)).ListByLastTime(c.Request.Context(), uid, &dto.NoteSyncRequest{Vault: params.Vault})
 		if err != nil {
-			apperrors.ErrorResponse(c, err)
+			h.respondNoteError(c, err)
 			return
 		}
 		items := make([]gin.H, 0, len(rows))

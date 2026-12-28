@@ -113,7 +113,7 @@ func TestSyncDelete_IdempotentDoesNotBroadcast(t *testing.T) {
 				testApp.Config().App.SyncDownChunkNum = 1
 				c, originMessages := newSyncDeletePeer(t, testApp)
 				other, otherMessages := newSyncDeletePeer(t, testApp)
-				c.UserClients = pkgapp.ConnStorage{nil: other}
+				c.Server.AddUserClient(other)
 				exists := state == "live" || state == "unchanged-after-check"
 				unchanged := state == "unchanged-after-check"
 
@@ -254,7 +254,7 @@ func TestSyncDelete_FolderAndSetting_IdempotentDoesNotBroadcast(t *testing.T) {
 				testApp.Config().App.SyncDownChunkNum = 1
 				c, originMessages := newSyncDeletePeer(t, testApp)
 				other, otherMessages := newSyncDeletePeer(t, testApp)
-				c.UserClients = pkgapp.ConnStorage{nil: other}
+				c.Server.AddUserClient(other)
 				exists := state == "live" || state == "unchanged-after-check"
 				unchanged := state == "unchanged-after-check"
 
@@ -402,7 +402,7 @@ func TestSingleDelete_IdempotentAckOnly(t *testing.T) {
 				})
 				c, originMessages := newSyncDeletePeer(t, testApp)
 				other, otherMessages := newSyncDeletePeer(t, testApp)
-				c.UserClients = pkgapp.ConnStorage{nil: other}
+				c.Server.AddUserClient(other)
 
 				ackAction, broadcastAction := NoteDeleteAck, NoteSyncDelete
 				switch kind {
