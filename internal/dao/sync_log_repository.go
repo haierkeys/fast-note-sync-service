@@ -5,6 +5,7 @@ package dao
 import (
 	"context"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -119,17 +120,46 @@ func (r *syncLogRepository) CreateBatch(ctx context.Context, logs []*domain.Sync
 	})
 }
 
+// escapeSyncLogLike escapes LIKE wildcards using '!' as the escape character.
+// escapeSyncLogLike 使用 '!' 作为转义符转义 LIKE 通配符。
+func escapeSyncLogLike(value string) string {
+	value = strings.ReplaceAll(value, "!", "!!")
+	value = strings.ReplaceAll(value, "%", "!%")
+	value = strings.ReplaceAll(value, "_", "!_")
+	return value
+}
+
 // List retrieves sync logs for a user with optional filters and pagination
 // List 按条件分页查询用户的同步日志
-func (r *syncLogRepository) List(ctx context.Context, uid int64, logType, action string, page, pageSize int) ([]*domain.SyncLog, int64, error) {
+func (r *syncLogRepository) List(ctx context.Context, uid int64, logType, action, keyword string, page, pageSize int) ([]*domain.SyncLog, int64, error) {
+	return r.ListByVault(ctx, uid, 0, logType, action, keyword, page, pageSize)
+}
+
+// ListByVault retrieves sync logs for a user with optional vaultID, logType, and action filters and pagination.
+// ListByVault 按仓库 ID（vaultID > 0 时生效）、类型与操作分页查询用户的同步日志。
+func (r *syncLogRepository) ListByVault(ctx context.Context, uid int64, vaultID int64, logType, action, keyword string, page, pageSize int) ([]*domain.SyncLog, int64, error) {
 	db := r.db(uid)
 
-	query := db.WithContext(ctx).Model(&model.SyncLog{})
+	query := db.WithContext(ctx).Model(&model.SyncLog{}).Where("uid = ?", uid)
+	if vaultID > 0 {
+		query = query.Where("vault_id = ?", vaultID)
+	}
 	if logType != "" {
 		query = query.Where("type = ?", logType)
 	}
 	if action != "" {
 		query = query.Where("action = ?", action)
+	}
+	if keyword = strings.TrimSpace(keyword); keyword != "" {
+		pattern := "%" + escapeSyncLogLike(strings.ToLower(keyword)) + "%"
+		fields := []string{"path", "changed_fields", "action", "type", "client_name", "client_type", "client_version", "message"}
+		clauses := make([]string, 0, len(fields))
+		args := make([]any, 0, len(fields))
+		for _, field := range fields {
+			clauses = append(clauses, "LOWER("+field+") LIKE ? ESCAPE '!'")
+			args = append(args, pattern)
+		}
+		query = query.Where("("+strings.Join(clauses, " OR ")+")", args...)
 	}
 
 	var total int64

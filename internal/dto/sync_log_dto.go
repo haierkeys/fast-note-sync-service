@@ -7,9 +7,10 @@ import "github.com/haierkeys/fast-note-sync-service/pkg/timex"
 // SyncLogListRequest Request parameters for listing sync logs
 // SyncLogListRequest 查询同步日志列表的请求参数
 type SyncLogListRequest struct {
-	Vault  string `json:"vault" form:"vault" example:"MyVault"`  // Vault name (optional filter) // 保险库名称（可选过滤）
-	Type   string `json:"type" form:"type" example:"note"`       // Resource type: note / file / setting / folder // 资源类型
-	Action string `json:"action" form:"action" example:"modify"` // Action type // 操作类型
+	Vault   string `json:"vault" form:"vault" example:"MyVault"`                               // Vault name (optional filter) // 保险库名称（可选过滤）
+	Type    string `json:"type" form:"type" example:"note"`                                    // Resource type: note / file / setting / folder // 资源类型
+	Action  string `json:"action" form:"action" example:"modify"`                              // Action type // 操作类型
+	Keyword string `json:"keyword" form:"keyword" binding:"omitempty,max=200" example:"notes"` // Case-insensitive search keyword // 不区分大小写的搜索关键字
 }
 
 // SyncLogDTO Sync log data transfer object
