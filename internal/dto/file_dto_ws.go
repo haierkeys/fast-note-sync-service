@@ -70,6 +70,9 @@ type FileRenameAckMessage struct {
 	LastTime int64  `json:"lastTime"` // Server timestamp after rename // 重命名后的服务端时间戳
 	Path     string `json:"path"`     // New file path after rename // 重命名后的文件新路径
 	PathHash string `json:"pathHash"` // Path hash // 路径哈希值
+	// ClientOpID opaque client operation identifier echoed back in matching ACK; optional
+	// ClientOpID 客户端操作 ID，在对应 ACK 中原样回显；可选字段
+	ClientOpID string `json:"clientOpId,omitempty"`
 }
 
 // FileUploadAckMessage ack message for file upload complete, carries server timestamp and file path
@@ -78,6 +81,9 @@ type FileUploadAckMessage struct {
 	LastTime int64  `json:"lastTime"` // Server timestamp after upload // 上传完成后的服务端时间戳
 	Path     string `json:"path"`     // File path // 文件路径
 	PathHash string `json:"pathHash"` // Path hash // 路径哈希值
+	// ClientOpID opaque client operation identifier echoed back in matching ACK; optional
+	// ClientOpID 客户端操作 ID，在对应 ACK 中原样回显；可选字段
+	ClientOpID string `json:"clientOpId,omitempty"`
 }
 
 // FileDeleteAckMessage file delete operation ACK, sent back to sender after server processes FileDelete
@@ -86,6 +92,9 @@ type FileDeleteAckMessage struct {
 	LastTime int64  `json:"lastTime"` // Server write timestamp // 服务端写入时间戳
 	Path     string `json:"path"`     // File path // 文件路径
 	PathHash string `json:"pathHash"` // Path hash // 路径哈希值
+	// ClientOpID opaque client operation identifier echoed back in matching ACK; optional
+	// ClientOpID 客户端操作 ID，在对应 ACK 中原样回显；可选字段
+	ClientOpID string `json:"clientOpId,omitempty"`
 }
 
 // FileSyncRenameMessage message structure for file rename during sync

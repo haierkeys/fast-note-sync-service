@@ -43,12 +43,12 @@ func TestUploadBatchCollection_ItemSetEquivalent_OrderIndependent(t *testing.T) 
 
 	collect := func(name string, order []int) map[string]struct{} {
 		ctx := "ctx-upload-" + t.Name() + "-" + name
-		t.Cleanup(func() { syncBatchDelete(ctx, "note") })
+		t.Cleanup(func() { syncBatchDelete(1, ctx, "note") })
 
 		batches := buildBatches()
 		var entry *syncBatchEntry
 		for _, idx := range order {
-			e, _ := syncBatchGetOrCreate(ctx, "note", totalBatches)
+			e, _ := syncBatchGetOrCreate(1, ctx, "note", totalBatches)
 			entry = e
 			e.mu.Lock()
 			if !e.markBatchReceived(idx) {
@@ -113,7 +113,8 @@ func simulateDownloadDelivery(t *testing.T, numPages, window int, seed int64) []
 
 	ctx := fmt.Sprintf("ctx-download-%s-w%d-seed%d", t.Name(), window, seed)
 	entry := newTestDownloadEntry(ctx, numPages, window)
-	syncDownloadStore(ctx, "note", entry)
+	syncDownloadStore(1, ctx, "note", entry)
+	t.Cleanup(func() { syncDownloadDelete(1, ctx, "note") })
 	log := zap.NewNop()
 
 	handlePageAck(nil, entry, -1, "note", log, "t") // first pull
@@ -122,9 +123,9 @@ func simulateDownloadDelivery(t *testing.T, numPages, window int, seed int64) []
 	rng := rand.New(rand.NewSource(seed))
 
 	for i := 0; i < numPages*4; i++ { // generous iteration cap, real loop converges in <=numPages
-		e, ok := syncDownloadGet(ctx, "note")
-		if !ok {
-			return sentLog // isLast delivered, entry destroyed: round finished
+		e, ok := syncDownloadGet(1, ctx, "note")
+		if !ok || e.isCompleted() {
+			return sentLog // isLast delivered, entry completed: round finished
 		}
 
 		e.mu.Lock()

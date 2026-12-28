@@ -8,13 +8,13 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
-	"strings"
 	"sync"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/haierkeys/fast-note-sync-service/internal/app"
 	"github.com/haierkeys/fast-note-sync-service/internal/dto"
+	"github.com/haierkeys/fast-note-sync-service/internal/synccursor"
 	pkgapp "github.com/haierkeys/fast-note-sync-service/pkg/app"
 	"github.com/haierkeys/fast-note-sync-service/pkg/code"
 	"github.com/haierkeys/fast-note-sync-service/pkg/logger"
@@ -23,6 +23,7 @@ import (
 	"github.com/haierkeys/fast-note-sync-service/pkg/util"
 
 	"go.uber.org/zap"
+	"gorm.io/gorm"
 )
 
 // FileWSHandler WebSocket file handler
@@ -65,6 +66,7 @@ type FileUploadBinaryChunkSession struct {
 	completing      bool                // Whether UploadComplete is currently executing // 是否已有协程进入 UploadComplete
 	isCompleted     bool                // Whether upload is completely finished // 上传是否已彻底完成
 	Context         string              // Context // 上下文
+	ClientOpID      string              // Client operation ID from FileUploadCheck echoed in final ACK // 来自 FileUploadCheck 的客户端操作 ID，在最终 ACK 中原样回显
 }
 
 func (s *FileUploadBinaryChunkSession) Cleanup() {
@@ -149,6 +151,18 @@ func (s *FileUploadBinaryChunkSession) GetCreatedAt() time.Time {
 	return s.CreatedAt
 }
 
+// uploadMessage snapshots session upload metadata safely under s.mu.
+func (s *FileUploadBinaryChunkSession) uploadMessage() dto.FileSyncUploadMessage {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return dto.FileSyncUploadMessage{
+		Path:      s.Path,
+		PathHash:  s.PathHash,
+		SessionID: s.ID,
+		ChunkSize: s.ChunkSize,
+	}
+}
+
 // FileDownloadChunkSession defines the session state for file chunk download
 // Used to track progress and file info for large file chunk downloads
 // FileDownloadChunkSession 定义文件分块下载的会话状态。
@@ -176,27 +190,31 @@ func (h *FileWSHandler) FileUploadCheck(c *pkgapp.WebsocketClient, msg *pkgapp.W
 		h.respondErrorWithData(c, code.ErrorInvalidParams.WithDetails(errs.ErrorsToString()), errs, errs.MapsToString(), "websocket_router.file.FileUploadCheck.BindAndValid", msg)
 		return
 	}
+	if !validateClientOpID(c, msg, params.ClientOpID, params.Vault, params.Context, params.Path) {
+		return
+	}
+	params.Path, params.PathHash = normalizePathAndHash(params.Path, params.PathHash)
 
 	// Required parameter validation
 	// 必填参数校验
 	if params.PathHash == "" {
-		c.ToResponse(code.ErrorInvalidParams.WithDetails("pathHash is required"))
+		c.ToResponse(code.ErrorInvalidParams.WithDetails("pathHash is required").WithVault(params.Vault).WithContext(params.Context).WithPath(params.Path).WithClientOpID(params.ClientOpID), msg.Type)
 		return
 	}
 	if params.ContentHash == "" {
-		c.ToResponse(code.ErrorInvalidParams.WithDetails("contentHash is required"))
+		c.ToResponse(code.ErrorInvalidParams.WithDetails("contentHash is required").WithVault(params.Vault).WithContext(params.Context).WithPath(params.Path).WithClientOpID(params.ClientOpID), msg.Type)
 		return
 	}
 	if params.Mtime == 0 {
-		c.ToResponse(code.ErrorInvalidParams.WithDetails("mtime is required"))
+		c.ToResponse(code.ErrorInvalidParams.WithDetails("mtime is required").WithVault(params.Vault).WithContext(params.Context).WithPath(params.Path).WithClientOpID(params.ClientOpID), msg.Type)
 		return
 	}
 	if params.Ctime == 0 {
-		c.ToResponse(code.ErrorInvalidParams.WithDetails("ctime is required"))
+		c.ToResponse(code.ErrorInvalidParams.WithDetails("ctime is required").WithVault(params.Vault).WithContext(params.Context).WithPath(params.Path).WithClientOpID(params.ClientOpID), msg.Type)
 		return
 	}
 	if !util.ValidateSafeRelPath(params.Path) {
-		c.ToResponse(code.ErrorInvalidPath)
+		c.ToResponse(code.ErrorInvalidPath.WithPath(params.Path).WithVault(params.Vault).WithContext(params.Context).WithClientOpID(params.ClientOpID), msg.Type)
 		return
 	}
 	// Silently ignore OS junk files with LastTime: 0 Ack so the client releases its concurrency slot without advancing the sync cursor.
@@ -204,8 +222,9 @@ func (h *FileWSHandler) FileUploadCheck(c *pkgapp.WebsocketClient, msg *pkgapp.W
 	if h.rejectsSystemJunk(params.Path) {
 		h.logSystemJunkIgnored(c, "FileUploadCheck", params.Path)
 		c.ToResponse(code.Success.WithData(dto.FileUploadAckMessage{
-			Path:     params.Path,
-			PathHash: params.PathHash,
+			ClientOpID: params.ClientOpID,
+			Path:       params.Path,
+			PathHash:   params.PathHash,
 		}).WithVault(params.Vault).WithContext(params.Context), string(FileUploadAck))
 		return
 	}
@@ -223,7 +242,7 @@ func (h *FileWSHandler) FileUploadCheck(c *pkgapp.WebsocketClient, msg *pkgapp.W
 	updateMode, fileSvc, err := fileService.UploadCheck(ctx, c.User.UID, params)
 
 	if err != nil {
-		h.respondError(c, code.ErrorFileUploadCheckFailed, err, "websocket_router.file.FileUploadCheck.UploadCheck")
+		h.respondError(c, code.ErrorFileUploadCheckFailed, err, "websocket_router.file.FileUploadCheck.UploadCheck", msg)
 		return
 	}
 
@@ -231,24 +250,23 @@ func (h *FileWSHandler) FileUploadCheck(c *pkgapp.WebsocketClient, msg *pkgapp.W
 	switch updateMode {
 	case "UpdateContent", "Create":
 
-		session, err := h.handleFileUploadSessionCreate(c, params.Vault, params.Path, params.PathHash, params.ContentHash, params.Size, params.Ctime, params.Mtime, params.Context)
+		session, err := h.handleFileUploadSessionCreate(c, params.Vault, params.Path, params.PathHash, params.ContentHash, params.Size, params.Ctime, params.Mtime, params.Context, params.ClientOpID)
 		if err != nil {
-			h.respondError(c, code.ErrorFileUploadCheckFailed, err, "websocket_router.file.FileUploadCheck.handleFileUploadSessionCreate")
+			h.respondError(c, code.ErrorFileUploadCheckFailed, err, "websocket_router.file.FileUploadCheck.handleFileUploadSessionCreate", msg)
 			return
 		}
 
 		c.ToResponse(code.Success.WithData(
-			dto.FileSyncUploadMessage{
-				Path:      session.Path,
-				PathHash:  session.PathHash,
-				SessionID: session.ID,
-				ChunkSize: session.ChunkSize,
-			},
+			session.uploadMessage(),
 		).WithVault(params.Vault).WithContext(params.Context), FileUpload)
 		return
 
 	case "UpdateMtime":
 		// 当用户 mtime 小于服务端 mtime 时，通知用户更新mtime
+		if fileSvc == nil {
+			c.ToResponse(code.ErrorFileUploadCheckFailed.WithPath(params.Path).WithVault(params.Vault).WithContext(params.Context).WithClientOpID(params.ClientOpID), msg.Type)
+			return
+		}
 		c.ToResponse(code.Success.WithData(
 			dto.FileSyncMtimeMessage{
 				Path:             fileSvc.Path,
@@ -256,30 +274,19 @@ func (h *FileWSHandler) FileUploadCheck(c *pkgapp.WebsocketClient, msg *pkgapp.W
 				Mtime:            fileSvc.Mtime,
 				UpdatedTimestamp: fileSvc.UpdatedTimestamp,
 			},
-		).WithContext(params.Context), FileSyncMtime)
+		).WithVault(params.Vault).WithContext(params.Context), FileSyncMtime)
 		return
-	default:
-		// 无需更新也需回 FileUploadAck：默认配置 is-return-sussess=false 下 SuccessNoUpdate 什么都不回，
-		// 官方插件发检查前占用的并发名额（等 FileUpload/FileSyncMtime/FileUploadAck 才释放）会被成批占住，
-		// 被分页上传抢先传完的附件其监听检查全部无回包，整轮同步不收尾（笔记入口 NoteModify 无更新时回 NoteModifyAck 是同样的处理）。
-		// LastTime 故意留 0：本次检查未改动服务端内容，不应推进客户端同步游标；
-		// 2.4.0 插件收到非零 lastTime 会无条件取较大值推进游标（服务端#101 漏拉成因），留 0 对已知客户端最安全。
-		// No-update also needs a FileUploadAck: with the default is-return-sussess=false config,
-		// SuccessNoUpdate sends nothing, so the concurrency slot the official plugin reserved before
-		// the check (released only by FileUpload/FileSyncMtime/FileUploadAck) gets held in bulk when
-		// paged uploads finish first and the watcher checks get no reply at all, stalling the round.
-		// LastTime is deliberately 0: this check changed nothing server-side, so it must not advance
-		// the client's sync cursor; 2.4.0 plugins unconditionally take max(lastTime) on non-zero values
-		// (the server#101 missed-pull cause), so 0 is safest for all known clients.
-		if fileSvc != nil {
-			c.ToResponse(code.Success.WithData(dto.FileUploadAckMessage{
-				Path:     params.Path,
-				PathHash: params.PathHash,
-			}).WithVault(params.Vault).WithContext(params.Context), string(FileUploadAck))
-		} else {
-			// 无需更新
+	case "":
+		if fileSvc == nil && params.ClientOpID == "" {
 			c.ToResponse(code.SuccessNoUpdate.WithVault(params.Vault).WithContext(params.Context))
+			return
 		}
+		// Even a no-op upload owns a client slot until a path-specific reply.
+		ack := dto.FileUploadAckMessage{Path: params.Path, PathHash: params.PathHash, ClientOpID: params.ClientOpID}
+
+		c.ToResponse(code.Success.WithData(ack).WithVault(params.Vault).WithContext(params.Context), FileUploadAck)
+	default:
+		c.ToResponse(code.ErrorFileUploadCheckFailed.WithPath(params.Path).WithVault(params.Vault).WithContext(params.Context).WithClientOpID(params.ClientOpID), msg.Type)
 	}
 }
 
@@ -544,13 +551,15 @@ func (h *FileWSHandler) FileUploadChunkBinary(c *pkgapp.WebsocketClient, data []
 			stalePathHash := session.PathHash
 			staleVault := session.Vault
 			staleCtx := session.Context
+			staleClientOpID := session.ClientOpID
 			staleCtime := session.Ctime
 			staleMtime := session.Mtime
 			staleSize := session.Size
 			session.mu.Unlock()
 			c.ToResponse(code.Success.WithData(dto.FileUploadAckMessage{
-				Path:     stalePath,
-				PathHash: stalePathHash,
+				ClientOpID: staleClientOpID,
+				Path:       stalePath,
+				PathHash:   stalePathHash,
 			}).WithVault(staleVault).WithContext(staleCtx), string(FileUploadAck))
 			c.ToResponse(code.Success.WithData(dto.FileSyncDeleteMessage{
 				Path:     stalePath,
@@ -576,18 +585,20 @@ func (h *FileWSHandler) FileUploadChunkBinary(c *pkgapp.WebsocketClient, data []
 	finalPath := session.Path
 	finalPathHash := session.PathHash
 	finalCtx := session.Context
+	finalClientOpID := session.ClientOpID
 	session.isCompleted = true
 	session.completing = false
 	session.mu.Unlock()
-	c.Server.RemoveSession(uidStr, session.ID)
+	c.Server.RemoveSession(uidStr, sessionID)
 
 	// Tombstone anti-resurrection check (PR #480):
 	// If the server record remains Action == "delete", do not broadcast update; send ack to clear slot + FileSyncDelete to converge sender.
 	if fileSvc != nil && fileSvc.Action == "delete" {
 		c.ToResponse(code.Success.WithData(dto.FileUploadAckMessage{
-			LastTime: fileSvc.UpdatedTimestamp,
-			Path:     finalPath,
-			PathHash: finalPathHash,
+			LastTime:   fileSvc.UpdatedTimestamp,
+			Path:       finalPath,
+			PathHash:   finalPathHash,
+			ClientOpID: finalClientOpID,
 		}).WithVault(sessionVault).WithContext(finalCtx), string(FileUploadAck))
 		c.ToResponse(code.Success.WithData(dto.FileSyncDeleteMessage{
 			Path:             fileSvc.Path,
@@ -636,9 +647,10 @@ func (h *FileWSHandler) FileUploadChunkBinary(c *pkgapp.WebsocketClient, data []
 
 	// Reply to sender with ack carrying server timestamp, so client can update lastFileSyncTime
 	c.ToResponse(code.Success.WithData(dto.FileUploadAckMessage{
-		LastTime: ackLastTime,
-		Path:     finalPath,
-		PathHash: finalPathHash,
+		LastTime:   ackLastTime,
+		Path:       finalPath,
+		PathHash:   finalPathHash,
+		ClientOpID: finalClientOpID,
 	}).WithVault(sessionVault).WithContext(finalCtx), string(FileUploadAck))
 
 	// Broadcast file update message (only when fileSvc is available and not superseded by concurrent rename)
@@ -669,6 +681,10 @@ func (h *FileWSHandler) FileDelete(c *pkgapp.WebsocketClient, msg *pkgapp.WebSoc
 		h.respondErrorWithData(c, code.ErrorInvalidParams.WithDetails(errs.ErrorsToString()), errs, errs.MapsToString(), "websocket_router.file.FileDelete.BindAndValid", msg)
 		return
 	}
+	if !validateClientOpID(c, msg, params.ClientOpID, params.Vault, params.Context, params.Path) {
+		return
+	}
+	params.Path, params.PathHash = normalizePathAndHash(params.Path, params.PathHash)
 
 	ctx := c.Context()
 
@@ -683,14 +699,15 @@ func (h *FileWSHandler) FileDelete(c *pkgapp.WebsocketClient, msg *pkgapp.WebSoc
 	fileSvc, err := fileService.Delete(ctx, c.User.UID, params)
 
 	if err != nil {
-		h.respondError(c, code.ErrorFileDeleteFailed, err, "websocket_router.file.FileDelete.Delete")
+		h.respondError(c, code.ErrorFileDeleteFailed, err, "websocket_router.file.FileDelete.Delete", msg)
 		return
 	}
 
 	c.ToResponse(code.Success.WithData(dto.FileDeleteAckMessage{
-		LastTime: fileSvc.UpdatedTimestamp,
-		Path:     fileSvc.Path,
-		PathHash: fileSvc.PathHash,
+		LastTime:   fileSvc.UpdatedTimestamp,
+		Path:       fileSvc.Path,
+		PathHash:   fileSvc.PathHash,
+		ClientOpID: params.ClientOpID,
 	}).WithVault(params.Vault).WithContext(params.Context), string(FileDeleteAck))
 
 	// 记录不存在或已删除（幂等重复删除）：只回 Ack，不广播，避免向其他设备重复下发删除
@@ -721,14 +738,20 @@ func (h *FileWSHandler) FileRename(c *pkgapp.WebsocketClient, msg *pkgapp.WebSoc
 		h.respondErrorWithData(c, code.ErrorInvalidParams.WithDetails(errs.ErrorsToString()), errs, errs.MapsToString(), "websocket_router.file.FileRename.BindAndValid", msg)
 		return
 	}
+	if !validateClientOpID(c, msg, params.ClientOpID, params.Vault, params.Context, params.Path) {
+		return
+	}
+	params.Path, params.PathHash = normalizePathAndHash(params.Path, params.PathHash)
+	params.OldPath, params.OldPathHash = normalizePathAndHash(params.OldPath, params.OldPathHash)
 
 	// Only check the new path: renaming a junk entry to a normal name stays allowed.
 	// 仅检查新路径：允许将垃圾条目改名为正常名称；改名为垃圾名时静默回 LastTime: 0 的 Ack。
 	if h.rejectsSystemJunk(params.Path) {
 		h.logSystemJunkIgnored(c, "FileRename", params.Path)
 		c.ToResponse(code.Success.WithData(dto.FileRenameAckMessage{
-			Path:     params.Path,
-			PathHash: params.PathHash,
+			ClientOpID: params.ClientOpID,
+			Path:       params.Path,
+			PathHash:   params.PathHash,
 		}).WithVault(params.Vault).WithContext(params.Context), string(FileRenameAck))
 		return
 	}
@@ -736,14 +759,18 @@ func (h *FileWSHandler) FileRename(c *pkgapp.WebsocketClient, msg *pkgapp.WebSoc
 	uid := c.User.UID
 	uidStr := strconv.FormatInt(uid, 10)
 
-	// Check if there is an active upload session for the old path hash
-	// 检查旧路径哈希是否存在活跃的上传会话
-	activeSession := c.Server.GetSessionByPathHash(uidStr, params.OldPathHash)
+	// Check if there is an active upload session for the (vault, oldPathHash) pair (#395)
+	// 按 (Vault, OldPathHash) 隔离查找活跃上传会话，避免跨库误改
+	var redirectedSession bool
+	activeSession := c.Server.GetSessionByVaultAndPathHash(uidStr, params.Vault, params.OldPathHash)
 	if activeSession != nil {
 		if sess, ok := activeSession.(*FileUploadBinaryChunkSession); ok {
 			sess.mu.Lock()
-			sess.Path = params.Path
-			sess.PathHash = params.PathHash
+			if !sess.isCompleted {
+				sess.Path = params.Path
+				sess.PathHash = params.PathHash
+				redirectedSession = true
+			}
 			sess.mu.Unlock()
 		}
 	}
@@ -751,27 +778,28 @@ func (h *FileWSHandler) FileRename(c *pkgapp.WebsocketClient, msg *pkgapp.WebSoc
 	fileService := h.App.GetFileService(c.ClientType(), c.ClientName(), c.ClientVersion())
 	oldFile, newFile, err := fileService.Rename(c.Context(), uid, params)
 	if err != nil {
-		// If DB record not found but we have an active session redirecting the upload, bypass the DB error.
-		// 如果数据库找不到记录，但是我们在内存中重定向了活跃上传会话，则忽略数据库错误，伪造成功响应且不进行广播。
-		if errors.Is(err, code.ErrorFileNotFound) && activeSession != nil {
+		// If DB record not found but we redirected an in-flight upload session, return FileRenameAck cleanly.
+		if errors.Is(err, code.ErrorFileNotFound) && redirectedSession {
 			now := timex.Now().UnixMilli()
 			c.ToResponse(code.Success.WithData(dto.FileRenameAckMessage{
-				LastTime: now,
-				Path:     params.Path,
-				PathHash: params.PathHash,
+				LastTime:   now,
+				Path:       params.Path,
+				PathHash:   params.PathHash,
+				ClientOpID: params.ClientOpID,
 			}).WithVault(params.Vault).WithContext(params.Context), string(FileRenameAck))
 			return
 		}
-		h.respondError(c, code.ErrorFileRenameFailed, err, "websocket_router.file.FileRename.Rename")
+		h.respondError(c, code.ErrorFileRenameFailed, err, "websocket_router.file.FileRename.Rename", msg)
 		return
 	}
 
 	// Reply to sender with ack carrying server timestamp, so client can update lastFileSyncTime
 	// 回复发送方携带服务端时间戳的 ack，让客户端可以更新 lastFileSyncTime
 	c.ToResponse(code.Success.WithData(dto.FileRenameAckMessage{
-		LastTime: newFile.UpdatedTimestamp,
-		Path:     newFile.Path,
-		PathHash: newFile.PathHash,
+		LastTime:   newFile.UpdatedTimestamp,
+		Path:       newFile.Path,
+		PathHash:   newFile.PathHash,
+		ClientOpID: params.ClientOpID,
 	}).WithVault(params.Vault).WithContext(params.Context), string(FileRenameAck))
 
 	c.BroadcastResponse(code.Success.WithData(
@@ -801,6 +829,7 @@ func (h *FileWSHandler) FileChunkDownload(c *pkgapp.WebsocketClient, msg *pkgapp
 		h.respondErrorWithData(c, code.ErrorInvalidParams.WithDetails(errs.ErrorsToString()), errs, errs.MapsToString(), "websocket_router.file.FileChunkDownload.BindAndValid", msg)
 		return
 	}
+	params.Path, params.PathHash = normalizePathAndHash(params.Path, params.PathHash)
 
 	ctx := c.Context()
 
@@ -815,14 +844,14 @@ func (h *FileWSHandler) FileChunkDownload(c *pkgapp.WebsocketClient, msg *pkgapp
 	fileSvc, err := fileService.Get(ctx, c.User.UID, params)
 
 	if err != nil {
-		h.respondError(c, code.ErrorFileGetFailed, err, "websocket_router.file.FileChunkDownload.Get")
+		h.respondError(c, code.ErrorFileGetFailed, err, "websocket_router.file.FileChunkDownload.Get", msg)
 		return
 	}
 
 	// Check if file exists on disk
 	// 检查文件是否存在于磁盘
 	if _, err := os.Stat(fileSvc.SavePath); os.IsNotExist(err) {
-		h.respondError(c, code.ErrorFileGetFailed, fmt.Errorf("file not found on disk: %s (path: %s, pathHash: %s)", fileSvc.SavePath, fileSvc.Path, fileSvc.PathHash), "websocket_router.file.FileChunkDownload.Stat")
+		h.respondError(c, code.ErrorFileGetFailed, fmt.Errorf("file not found on disk: %s (path: %s, pathHash: %s)", fileSvc.SavePath, fileSvc.Path, fileSvc.PathHash), "websocket_router.file.FileChunkDownload.Stat", msg)
 		return
 	}
 
@@ -890,14 +919,14 @@ func (h *FileWSHandler) FileSync(c *pkgapp.WebsocketClient, msg *pkgapp.WebSocke
 
 	// 分批协议快速路径：totalBatches <= 1 时直接执行，无需缓存归集
 	// Fast path: totalBatches <= 1 means single batch, skip cache accumulation
-	if params.TotalBatches > 1 {
-		entry, created := syncBatchGetOrCreate(params.Context, "file", params.TotalBatches)
+	entry, created, ok := beginSyncBatch(c, params.Context, "file",
+		syncBatchScope{vault: params.Vault, direction: params.Direction, lastTime: params.LastTime}, params.BatchIndex, params.TotalBatches)
+	if !ok {
+		return
+	}
+	if entry != nil {
+		uid := c.User.UID
 		if created {
-			// 观测用：若此 context+type 早已集齐并被清理，这里会是迟到重传重建的孤儿 entry
-			// （见同步流水线设计 §3.3 第 2 点），5min TTL 会自动回收，不做额外防护
-			// Observability: if this context+type had already been collected and cleaned up,
-			// this is a late-retransmit rebuild of an orphan entry (design §3.3 point 2);
-			// the 5-minute TTL reclaims it automatically, no extra protection needed
 			h.App.Logger().Debug("websocket_router.file.FileSync: created new batch cache entry",
 				zap.String(logger.FieldTraceID, c.TraceID),
 				zap.String("context", params.Context),
@@ -905,59 +934,47 @@ func (h *FileWSHandler) FileSync(c *pkgapp.WebsocketClient, msg *pkgapp.WebSocke
 				zap.Int("totalBatches", params.TotalBatches))
 		}
 
-		entry.mu.Lock()
-		// 重复 BatchIndex（客户端因未收到 ack 而重传）时跳过 append/计数，只重发 ack
-		// Duplicate BatchIndex (client retransmitted after missing the ack): skip append/count, just resend the ack
-		if !entry.markBatchReceived(params.BatchIndex) {
-			for _, f := range params.Files {
-				entry.Items = append(entry.Items, f)
-			}
-			entry.ReceivedCount++
-			for _, df := range params.DelFiles {
-				entry.DelItems = append(entry.DelItems, df)
-			}
-			for _, mf := range params.MissingFiles {
-				entry.MissingItems = append(entry.MissingItems, mf)
-			}
-			entry.UpdatedAt = time.Now()
+		items := make([]interface{}, len(params.Files))
+		for i, f := range params.Files {
+			items[i] = f
 		}
-		received := entry.ReceivedCount
-		total := entry.TotalBatches
-		entry.mu.Unlock()
+		delItems := make([]interface{}, len(params.DelFiles))
+		for i, df := range params.DelFiles {
+			delItems[i] = df
+		}
+		missingItems := make([]interface{}, len(params.MissingFiles))
+		for i, mf := range params.MissingFiles {
+			missingItems[i] = mf
+		}
 
-		// 无条件先回 BatchAck（含集齐的最后一批）：旧客户端把多出的最后一批 ack 静默丢弃
-		// （无监听者的 emit，见设计 §2.1 事实4），新客户端窗口协议靠它滑动
-		// Unconditionally send BatchAck first (including the batch that completes collection):
-		// old clients silently drop the extra ack for the last batch (emit with no listener,
-		// design §2.1 fact 4); new clients rely on it to slide the window
+		ready, rawItems, rawDelItems, rawMissingItems := entry.collectBatch(
+			uid, params.Context, "file", params.BatchIndex, items, delItems, missingItems,
+		)
+
+		// 无条件先回 BatchAck（含集齐的最后一批）
 		c.ToResponse(code.Success.WithData(map[string]interface{}{
 			"context":    params.Context,
 			"batchIndex": params.BatchIndex,
 		}).WithVault(params.Vault).WithContext(params.Context), FileSyncBatchAck)
 
-		if received < total {
-			// 未集齐：等待其余批次
-			// Not all batches received yet: wait for the rest
+		if !ready {
 			return
 		}
 
-		// 全部批次到达：从缓存中提取数据，清理缓存，执行差量比对
-		// All batches received: extract from cache, delete cache, run differential sync
-		syncBatchDelete(params.Context, "file")
-		allFiles := make([]dto.FileSyncCheckRequest, 0, len(entry.Items))
-		for _, item := range entry.Items {
+		allFiles := make([]dto.FileSyncCheckRequest, 0, len(rawItems))
+		for _, item := range rawItems {
 			allFiles = append(allFiles, item.(dto.FileSyncCheckRequest))
 		}
 		params.Files = allFiles
 
-		allDelFiles := make([]dto.FileSyncDelFile, 0, len(entry.DelItems))
-		for _, item := range entry.DelItems {
+		allDelFiles := make([]dto.FileSyncDelFile, 0, len(rawDelItems))
+		for _, item := range rawDelItems {
 			allDelFiles = append(allDelFiles, item.(dto.FileSyncDelFile))
 		}
 		params.DelFiles = allDelFiles
 
-		allMissingFiles := make([]dto.FileSyncDelFile, 0, len(entry.MissingItems))
-		for _, item := range entry.MissingItems {
+		allMissingFiles := make([]dto.FileSyncDelFile, 0, len(rawMissingItems))
+		for _, item := range rawMissingItems {
 			allMissingFiles = append(allMissingFiles, item.(dto.FileSyncDelFile))
 		}
 		params.MissingFiles = allMissingFiles
@@ -967,15 +984,31 @@ func (h *FileWSHandler) FileSync(c *pkgapp.WebsocketClient, msg *pkgapp.WebSocke
 }
 
 func (h *FileWSHandler) doFileSync(c *pkgapp.WebsocketClient, params *dto.FileSyncRequest) {
-	// 新一轮同步取代本连接该类型的旧轮：清理旧轮残留的下行分页条目
-	// A new round supersedes this connection's old rounds of the same type: drop their entries.
-	syncDownloadDropStale(connDone(c), "file", params.Context)
+	syncDownloadDropStale(connDoneChan(c), "file", params.Context)
 	ctx := c.Context()
+	pullOnly, pushOnly := params.Direction == syncPull, params.Direction == syncPush
+
+	// Normalize all incoming paths (#451)
+	for i := range params.Files {
+		params.Files[i].Path, params.Files[i].PathHash = normalizePathAndHash(params.Files[i].Path, params.Files[i].PathHash)
+	}
+	for i := range params.DelFiles {
+		params.DelFiles[i].Path, params.DelFiles[i].PathHash = normalizePathAndHash(params.DelFiles[i].Path, params.DelFiles[i].PathHash)
+	}
+	for i := range params.MissingFiles {
+		params.MissingFiles[i].Path, params.MissingFiles[i].PathHash = normalizePathAndHash(params.MissingFiles[i].Path, params.MissingFiles[i].PathHash)
+	}
 
 	pkgapp.NoteModifyLog(c.TraceID, c.User.UID, "FileSync", "", params.Vault)
 
-	// 获取或创建仓库
-	h.App.VaultService.GetOrCreate(ctx, c.User.UID, params.Vault)
+	// ListByLastTime resolves the vault without creating it during a pull.
+	// 拉取时仅由查询解析仓库，不创建仓库。
+	if !pullOnly {
+		if _, err := h.App.VaultService.GetOrCreate(ctx, c.User.UID, params.Vault); err != nil {
+			h.respondErrorWithMeta(c, code.ErrorVaultNotFound, err, "FileSync.ResolveVault", FileReceiveSync, params.Vault, params.Context, "")
+			return
+		}
+	}
 
 	// Get list of changed files after last sync
 	// 获取最后一次同步后的变更文件列表
@@ -983,19 +1016,25 @@ func (h *FileWSHandler) doFileSync(c *pkgapp.WebsocketClient, params *dto.FileSy
 
 	// Record sync start time before querying to avoid missing writes that occur during query processing.
 	// 查询前记录同步开始时间，防止查询处理期间的写入被遗漏（经典增量同步快照时间戳方案）。
-	syncStartTime := timex.Now().UnixMilli()
+	syncStartTime := synccursor.BeforeRead(c.User.UID)
 
-	list, err := fileService.ListByLastTime(ctx, c.User.UID, params)
+	// Push must compare against older server tombstones and edits too.
+	// 推送须对照历史墓碑及已有版本，避免将其当作本地新增文件。
+	query := *params
+	if pushOnly {
+		query.LastTime = 0
+	}
+	list, err := fileService.ListByLastTime(ctx, c.User.UID, &query)
 
 	if err != nil {
-		h.respondError(c, code.ErrorFileListFailed, err, "websocket_router.file.FileSync.ListByLastTime")
+		h.respondErrorWithMeta(c, code.ErrorFileListFailed, err, "websocket_router.file.FileSync.ListByLastTime", FileReceiveSync, params.Vault, params.Context, "")
 		return
 	}
 
 	// Build client file index
 	// 构建客户端文件索引
-	var cFiles map[string]dto.FileSyncCheckRequest = make(map[string]dto.FileSyncCheckRequest, 0)
-	var cFilesKeys map[string]struct{} = make(map[string]struct{}, 0)
+	var cFiles map[string]dto.FileSyncCheckRequest = make(map[string]dto.FileSyncCheckRequest, len(params.Files))
+	var cFilesKeys map[string]struct{} = make(map[string]struct{}, len(params.Files))
 
 	if len(params.Files) > 0 {
 		for _, file := range params.Files {
@@ -1016,103 +1055,96 @@ func (h *FileWSHandler) doFileSync(c *pkgapp.WebsocketClient, params *dto.FileSy
 
 	var cDelFilesKeys map[string]struct{} = make(map[string]struct{}, 0)
 
+	hasWritePermission := pkgapp.VerifyPermissions(c.GetScope(), "ws", c.ClientType(), "file_w")
+
 	// Handle files deleted by client
 	// 处理客户端删除的文件
-	if len(params.DelFiles) > 0 {
-		hasWritePermission := pkgapp.VerifyPermissions(c.Scope, "ws", c.ClientType(), "file_w")
-
-		for _, delFile := range params.DelFiles {
-			// Check if file exists before deleting
-			// 删除前检查文件是否存在
-			getParams := &dto.FileGetRequest{
-				Vault:    params.Vault,
-				PathHash: delFile.PathHash,
-			}
-			checkFile, err := fileService.Get(ctx, c.User.UID, getParams)
-
-			// If file exists, execute delete
-			// 如果文件存在，执行删除
-			if err == nil && checkFile != nil && checkFile.Action != "delete" {
-				if !hasWritePermission {
-					h.App.Logger().Warn("websocket_router.file.FileSync: permission denied for deletion",
-						zap.String(logger.FieldTraceID, c.TraceID),
-						zap.Int64(logger.FieldUID, c.User.UID),
-						zap.String(logger.FieldPath, delFile.Path))
-					continue
-				}
-
-				delParams := &dto.FileDeleteRequest{
+	if pullOnly || pushOnly {
+		// Neither propagate a local deletion nor re-create the deleted file.
+		// 单向同步不传播本地删除，也不恢复已删文件。
+		for _, f := range params.DelFiles {
+			cDelFilesKeys[f.PathHash] = struct{}{}
+			delete(cFilesKeys, f.PathHash)
+		}
+	} else if len(params.DelFiles) > 0 {
+		if !hasWritePermission {
+			h.App.Logger().Warn("websocket_router.file.FileSync: permission denied for deletion batch",
+				zap.String(logger.FieldTraceID, c.TraceID),
+				zap.Int64(logger.FieldUID, c.User.UID),
+				zap.Int("count", len(params.DelFiles)))
+		} else {
+			for _, delFile := range params.DelFiles {
+				// Check if file exists before deleting
+				getParams := &dto.FileGetRequest{
 					Vault:    params.Vault,
-					Path:     delFile.Path,
 					PathHash: delFile.PathHash,
 				}
-				fileSvc, err := fileService.Delete(ctx, c.User.UID, delParams)
-				if err != nil {
-					h.App.Logger().Error("websocket_router.file.FileSync.FileService.Delete",
+				checkFile, err := fileService.Get(ctx, c.User.UID, getParams)
+
+				if err != nil && !errors.Is(err, code.ErrorFileNotFound) && !errors.Is(err, gorm.ErrRecordNotFound) {
+					h.respondErrorWithMeta(c, code.ErrorFileDeleteFailed, err, "FileSync.CheckDelete", FileReceiveSync, params.Vault, params.Context, delFile.Path)
+					return
+				}
+				if err == nil && checkFile != nil && checkFile.Action != "delete" {
+					delParams := &dto.FileDeleteRequest{
+						Vault:    params.Vault,
+						Path:     delFile.Path,
+						PathHash: delFile.PathHash,
+					}
+					fileSvc, err := fileService.Delete(ctx, c.User.UID, delParams)
+					if err != nil {
+						h.respondErrorWithMeta(c, code.ErrorFileDeleteFailed, err, "FileSync.Delete", FileReceiveSync, params.Vault, params.Context, delFile.Path)
+						return
+					}
+
+					// Record PathHash deleted by client to avoid duplicate sending
+					cDelFilesKeys[delFile.PathHash] = struct{}{}
+
+					// Broadcast deletion to other clients asynchronously (copy message value)
+					if fileSvc.Unchanged {
+						continue
+					}
+					delMsg := dto.FileSyncDeleteMessage{
+						Path:             fileSvc.Path,
+						PathHash:         fileSvc.PathHash,
+						Ctime:            fileSvc.Ctime,
+						Mtime:            fileSvc.Mtime,
+						Size:             fileSvc.Size,
+						UpdatedTimestamp: fileSvc.UpdatedTimestamp,
+					}
+					vaultName := params.Vault
+					safego.Go(h.App.Logger(), func() {
+						c.BroadcastResponse(code.Success.WithData(delMsg).WithVault(vaultName), true, FileSyncDelete)
+					})
+				} else {
+					// Record exclusion only; do NOT broadcast blind delete with UpdatedTimestamp: 0 (#514)
+					h.App.Logger().Debug("websocket_router.file.FileSync: deleted file not found or already deleted on server, skipping blind delete broadcast",
 						zap.String(logger.FieldTraceID, c.TraceID),
-						zap.Int64(logger.FieldUID, c.User.UID),
-						zap.String(logger.FieldPath, delFile.Path),
-						zap.Error(err))
-					continue
+						zap.String("pathHash", delFile.PathHash))
+					cDelFilesKeys[delFile.PathHash] = struct{}{}
 				}
-
-				// Record PathHash deleted by client to avoid duplicate sending
-				// 记录客户端已主动删除的 PathHash，避免重复下发
-				cDelFilesKeys[delFile.PathHash] = struct{}{}
-
-				// 与单条删除入口一致：幂等删除只保留排除记录，不重复广播。
-				if fileSvc.Unchanged {
-					continue
-				}
-
-				// Broadcast deletion to other clients
-				// 将删除消息广播给其他客户端
-				// 异步 fire-and-forget：DB 删除已在上面同步完成，广播只用于通知其他设备，
-				// 不应让循环等待最慢设备的 wg.Wait()，否则 N 条删除会叠加 N 次广播等待
-				// Async fire-and-forget: the DB delete above already completed synchronously;
-				// broadcasting only notifies other devices and must not make the loop wait on
-				// the slowest device's wg.Wait(), or N deletes would stack N broadcast waits
-				safego.Go(h.App.Logger(), func() {
-					c.BroadcastResponse(code.Success.WithData(
-						dto.FileSyncDeleteMessage{
-							Path:             fileSvc.Path,
-							PathHash:         fileSvc.PathHash,
-							Ctime:            fileSvc.Ctime,
-							Mtime:            fileSvc.Mtime,
-							Size:             fileSvc.Size,
-							UpdatedTimestamp: fileSvc.UpdatedTimestamp,
-						},
-					).WithVault(params.Vault), true, FileSyncDelete)
-				})
-
-			} else {
-				// 不存在或已删除：仍排除客户端主动删除的路径，但不向其他端广播。
-				cDelFilesKeys[delFile.PathHash] = struct{}{}
 			}
 		}
 	}
 
 	// Handle files missing on client (only for incremental sync)
 	// 处理客户端缺失的文件（仅限增量同步）
-	if params.LastTime > 0 && len(params.MissingFiles) > 0 {
+	if !pushOnly && params.LastTime > 0 && len(params.MissingFiles) > 0 {
 		for _, missingFile := range params.MissingFiles {
+			if _, excluded := cDelFilesKeys[missingFile.PathHash]; pullOnly && excluded {
+				continue
+			}
 			getParams := &dto.FileGetRequest{
 				Vault:    params.Vault,
 				PathHash: missingFile.PathHash,
 			}
 			fileSvc, err := fileService.Get(ctx, c.User.UID, getParams)
 			if err != nil {
-				if strings.Contains(err.Error(), "record not found") {
-					h.App.Logger().Debug("websocket_router.file.FileSync.FileService.Get: missing file not found on server",
-						zap.String(logger.FieldTraceID, c.TraceID),
-						zap.String("pathHash", missingFile.PathHash))
-				} else {
-					h.App.Logger().Warn("websocket_router.file.FileSync.FileService.Get",
-						zap.String(logger.FieldTraceID, c.TraceID),
-						zap.String("pathHash", missingFile.PathHash),
-						zap.Error(err))
+				if errors.Is(err, code.ErrorFileNotFound) || errors.Is(err, gorm.ErrRecordNotFound) {
+					continue
 				}
-				continue
+				h.respondErrorWithMeta(c, code.ErrorFileGetFailed, err, "FileSync.GetMissing", FileReceiveSync, params.Vault, params.Context, missingFile.Path)
+				return
 			}
 
 			if fileSvc != nil && fileSvc.Action != "delete" {
@@ -1149,12 +1181,14 @@ func (h *FileWSHandler) doFileSync(c *pkgapp.WebsocketClient, params *dto.FileSy
 		// lastTime 在循环后统一由 timex.Now() 赋值，此处不更新
 
 		if file.Action == "delete" {
-			// Server already deleted, notify client to delete (regardless of whether client has it)
-			// 服务端已删除，通知客户端删除（不再检查客户端是否存在）
-			if _, ok := cFiles[file.PathHash]; ok {
+			_, clientHas := cFiles[file.PathHash]
+			if clientHas {
 				delete(cFilesKeys, file.PathHash)
 			}
-			// 将消息添加到队列
+			// Full sync (LastTime == 0): only emit FileSyncDelete for files actually present on the client (#471)
+			if pullOnly || pushOnly || (c.ProtoVersion >= 2 && params.LastTime == 0 && !clientHas) {
+				continue
+			}
 			messageQueue = append(messageQueue, dto.WSQueuedMessage{
 				Context: params.Context,
 				Action:  FileSyncDelete,
@@ -1184,8 +1218,11 @@ func (h *FileWSHandler) doFileSync(c *pkgapp.WebsocketClient, params *dto.FileSy
 					// Content inconsistent
 					// 内容不一致
 					if file.Mtime > cFile.Mtime {
-						// 服务端修改时间比客户端新, 通知客户端下载更新文件
-						fileMessage := &dto.FileSyncModifyMessage{
+						if pushOnly {
+							continue
+						}
+						// 服务端修改时间比客户端新, 通知客户端下载更新文件（使用值类型避免 Protobuf 指针断言失败 #436）
+						fileMessage := dto.FileSyncModifyMessage{
 							Path:             file.Path,
 							PathHash:         file.PathHash,
 							ContentHash:      file.ContentHash,
@@ -1194,36 +1231,24 @@ func (h *FileWSHandler) doFileSync(c *pkgapp.WebsocketClient, params *dto.FileSy
 							Mtime:            file.Mtime,
 							UpdatedTimestamp: file.UpdatedTimestamp,
 						}
-						// 将消息添加到队列而非立即发送
 						messageQueue = append(messageQueue, dto.WSQueuedMessage{
 							Context: params.Context,
 							Action:  FileSyncUpdate,
 							Data:    fileMessage,
 						})
 						needModifyCount++
-					} else {
+					} else if !pullOnly {
 						// 服务端修改时间比客户端旧, 通知客户端上传文件
-						// Skip system junk files when enabled; server-newer delivery above is untouched.
-						// 开关开启时跳过系统垃圾文件上传请求；上方服务端较新下发不受影响。
-						if !h.requestUpload(file.Path) {
-							continue
-						}
-						if pkgapp.VerifyPermissions(c.Scope, "ws", c.ClientType(), "file_w") {
-							session, ferr := h.handleFileUploadSessionCreate(c, params.Vault, cFile.Path, cFile.PathHash, cFile.ContentHash, cFile.Size, file.Ctime, cFile.Mtime, params.Context)
+						if hasWritePermission && h.requestUpload(file.Path) {
+							session, ferr := h.handleFileUploadSessionCreate(c, params.Vault, cFile.Path, cFile.PathHash, cFile.ContentHash, cFile.Size, cFile.Ctime, cFile.Mtime, params.Context, "")
 							if ferr != nil {
 								h.logError(c, "websocket_router.file.FileSync handleFileUploadSession err", ferr)
 								continue
 							}
-							// 将消息添加到队列而非立即发送
 							messageQueue = append(messageQueue, dto.WSQueuedMessage{
 								Context: params.Context,
 								Action:  FileUpload,
-								Data: dto.FileSyncUploadMessage{
-									Path:      session.Path,
-									PathHash:  session.PathHash,
-									SessionID: session.ID,
-									ChunkSize: session.ChunkSize,
-								},
+								Data:    session.uploadMessage(),
 							})
 							needUploadCount++
 						} else {
@@ -1233,11 +1258,7 @@ func (h *FileWSHandler) doFileSync(c *pkgapp.WebsocketClient, params *dto.FileSy
 								zap.String(logger.FieldPath, cFile.Path))
 						}
 					}
-				} else {
-					// Content matches, but modification time differs, notify client to update file modification time
-					// 内容一致, 但修改时间不一致, 通知客户端更新文件修改时间
-					// Add message to queue instead of sending immediately
-					// 将消息添加到队列而非立即发送
+				} else if !pushOnly {
 					messageQueue = append(messageQueue, dto.WSQueuedMessage{
 						Context: params.Context,
 						Action:  FileSyncMtime,
@@ -1250,10 +1271,7 @@ func (h *FileWSHandler) doFileSync(c *pkgapp.WebsocketClient, params *dto.FileSy
 					})
 					needSyncMtimeCount++
 				}
-			} else {
-				// File client doesn't have, notify client to download file
-				// 客户端没有的文件, 通知客户端下载文件
-				// 将消息添加到队列而非立即发送
+			} else if !pushOnly {
 				messageQueue = append(messageQueue, dto.WSQueuedMessage{
 					Context: params.Context,
 					Action:  FileSyncUpdate,
@@ -1274,11 +1292,9 @@ func (h *FileWSHandler) doFileSync(c *pkgapp.WebsocketClient, params *dto.FileSy
 
 	// Use syncStartTime (recorded before query) as lastTime to prevent writes that occurred
 	// during query processing from being permanently missed on the next incremental sync.
-	// 使用查询前记录的 syncStartTime 作为 lastTime，防止查询处理期间的写入在下次增量同步时被永久遗漏。
 	lastTime = syncStartTime
 	// Handle files that exist on client but not synced on server (request client upload)
-	// 处理客户端存在但服务端未同步的文件（请求客户端上传）
-	if len(cFilesKeys) > 0 {
+	if !pullOnly && len(cFilesKeys) > 0 {
 		// 增量同步（lastTime > 0）时，窗口外条目先按路径批量查服务端当前行：
 		// 最新一行是存活行且内容哈希、修改时间都与客户端上报一致时静默跳过，
 		// 不建上传会话、不打无权限警告。其余情形（服务端没有、墓碑、哈希或修改时间
@@ -1312,7 +1328,6 @@ func (h *FileWSHandler) doFileSync(c *pkgapp.WebsocketClient, params *dto.FileSy
 			}
 		}
 
-		hasWritePermission := pkgapp.VerifyPermissions(c.Scope, "ws", c.ClientType(), "file_w")
 		for pathHash := range cFilesKeys {
 			file := cFiles[pathHash]
 			// Do not ask the client to upload OS junk files when filtering is enabled.
@@ -1335,21 +1350,15 @@ func (h *FileWSHandler) doFileSync(c *pkgapp.WebsocketClient, params *dto.FileSy
 			// Create upload session and return FileUpload message
 			// 创建上传会话并返回 FileUpload 消息
 			if hasWritePermission {
-				session, ferr := h.handleFileUploadSessionCreate(c, params.Vault, file.Path, file.PathHash, file.ContentHash, file.Size, file.Ctime, file.Mtime, params.Context)
+				session, ferr := h.handleFileUploadSessionCreate(c, params.Vault, file.Path, file.PathHash, file.ContentHash, file.Size, file.Ctime, file.Mtime, params.Context, "")
 				if ferr != nil {
 					h.logError(c, "websocket_router.file.FileSync handleFileUploadSession err", ferr)
 					continue
 				}
-				// Add message to queue instead of sending immediately
 				messageQueue = append(messageQueue, dto.WSQueuedMessage{
 					Context: params.Context,
 					Action:  FileUpload,
-					Data: dto.FileSyncUploadMessage{
-						Path:      session.Path,
-						PathHash:  session.PathHash,
-						SessionID: session.ID,
-						ChunkSize: session.ChunkSize,
-					},
+					Data:    session.uploadMessage(),
 				})
 				needUploadCount++
 			} else {
@@ -1371,24 +1380,21 @@ func (h *FileWSHandler) doFileSync(c *pkgapp.WebsocketClient, params *dto.FileSy
 		if pageSize <= 0 {
 			pageSize = 50 // 默认值防呆
 		}
-		// 窗口协商：仅 pv>=2 连接启用下行窗口，旧连接固定 0（stop-and-wait，见设计 §4.2/§4.4）
-		// Window negotiation: only pv>=2 connections get the download window enabled, old
-		// connections stay at 0 (stop-and-wait, see design §4.2/§4.4)
 		window := 0
 		if c.ProtoVersion >= 2 {
 			window = h.App.Config().App.PipelineWindowDownClamped()
 		}
 		entry := &syncDownloadEntry{
+			UID:          c.User.UID,
 			Context:      params.Context,
 			TypeName:     "file",
 			Vault:        params.Vault,
 			MessageQueue: messageQueue,
 			PageSize:     pageSize,
 			Window:       window,
+			ConnDone:     connDoneChan(c),
 		}
-		entry.ConnDone = connDone(c)
-		syncDownloadStore(params.Context, "file", entry)
-		// 默认不自动发送，等待客户端拉取
+		syncDownloadStore(c.User.UID, params.Context, "file", entry)
 	}
 
 	// Send FileSyncEnd message
@@ -1414,7 +1420,7 @@ func (h *FileWSHandler) FileSyncPageAck(c *pkgapp.WebsocketClient, msg *pkgapp.W
 		return
 	}
 
-	entry, ok := syncDownloadGet(params.Context, "file")
+	entry, ok := syncDownloadGet(c.User.UID, params.Context, "file")
 	if !ok {
 		handleSyncPageAckNotFound(h.App.Logger(), "FileSyncPageAck", c.TraceID, params.Context)
 		return
@@ -1426,11 +1432,12 @@ func (h *FileWSHandler) FileSyncPageAck(c *pkgapp.WebsocketClient, msg *pkgapp.W
 // cleanupSession cleans up discarded upload sessions due to completion or timeout.
 // cleanupSession 清理因为完成或超时而废弃的上传会话。
 func (h *FileWSHandler) handleFileUploadSessionCleanup(c *pkgapp.WebsocketClient, sessionID string) {
-	binarySession := c.Server.GetSession(c.User.ID, sessionID)
+	uidStr := c.UserID()
+	binarySession := c.Server.GetSession(uidStr, sessionID)
 	if binarySession == nil {
 		return
 	}
-	c.Server.RemoveSession(c.User.ID, sessionID)
+	c.Server.RemoveSession(uidStr, sessionID)
 
 	session := binarySession.(pkgapp.SessionCleaner)
 	session.Cleanup()
@@ -1444,11 +1451,9 @@ func (h *FileWSHandler) handleFileUploadSessionTimeout(c *pkgapp.WebsocketClient
 		return nil
 	}
 
-	// Use context.Background() to ensure timeout timer is not affected by connection loss
-	// This keeps the session valid during network fluctuation and reconnection
-	// 使用 context.Background() 确保超时定时器不受连接断开影响
-	// 这样在网络波动重连期间，会话依然有效
 	ctx, cancel := context.WithCancel(context.Background())
+	uidStr := c.UserID()
+	server := c.Server
 
 	go func() {
 		timer := time.NewTimer(timeout)
@@ -1456,18 +1461,24 @@ func (h *FileWSHandler) handleFileUploadSessionTimeout(c *pkgapp.WebsocketClient
 
 		select {
 		case <-timer.C:
-			// Timeout triggered, clean up session
-			// 超时触发，清理会话
+			binarySession := server.GetSession(uidStr, sessionID)
+			if binarySession == nil {
+				return
+			}
+			if sess, ok := binarySession.(*FileUploadBinaryChunkSession); ok {
+				sess.mu.Lock()
+				inProgressOrDone := sess.completing || sess.isCompleted
+				sess.mu.Unlock()
+				if inProgressOrDone {
+					return
+				}
+			}
 			h.logWarn(c, "startSessionTimeout: session timeout, cleaning up",
 				zap.String("sessionID", sessionID),
 				zap.Duration("timeout", timeout))
 
-			// Execute cleanup on timeout
-			// 超时执行清理
 			h.handleFileUploadSessionCleanup(c, sessionID)
 		case <-ctx.Done():
-			// Cancel timer
-			// 取消定时器
 			return
 		}
 	}()
@@ -1475,40 +1486,49 @@ func (h *FileWSHandler) handleFileUploadSessionTimeout(c *pkgapp.WebsocketClient
 	return cancel
 }
 
-// handleFileUploadSession initializes a file upload session and returns upload message.
-// handleFileUploadSession 初始化一个文件上传会话并返回上传消息.
-func (h *FileWSHandler) handleFileUploadSessionCreate(c *pkgapp.WebsocketClient, vault, path, pathHash, contentHash string, size, ctime, mtime int64, context string) (*FileUploadBinaryChunkSession, error) {
-	// Check if there is an active session for the same path hash, reuse it if attributes match
-	// 检查是否已存在相同路径哈希的活跃会话，如果属性一致则直接复用
-	if existingSession := c.Server.GetSessionByPathHash(c.User.ID, pathHash); existingSession != nil {
+// handleFileUploadSessionCreate initializes a file upload session and returns it.
+func (h *FileWSHandler) handleFileUploadSessionCreate(c *pkgapp.WebsocketClient, vault, path, pathHash, contentHash string, size, ctime, mtime int64, context string, clientOpID string) (*FileUploadBinaryChunkSession, error) {
+	uidStr := c.UserID()
+	// Check if there is an active session for the same (vault, pathHash), reuse it if attributes match and not completing/completed (#395)
+	if existingSession := c.Server.GetSessionByVaultAndPathHash(uidStr, vault, pathHash); existingSession != nil {
 		if session, ok := existingSession.(*FileUploadBinaryChunkSession); ok {
-			if session.ContentHash == contentHash && session.Vault == vault && session.Size == size {
-				h.App.Logger().Info("FileUploadSessionCreate: reusing existing active session for path hash",
+			session.mu.Lock()
+			canReuse := !session.isCompleted && !session.completing &&
+				session.ContentHash == contentHash && session.Vault == vault && session.Size == size
+			if canReuse {
+				session.Context = context
+				session.ClientOpID = clientOpID
+				sessID := session.ID
+				session.mu.Unlock()
+				h.App.Logger().Info("FileUploadSessionCreate: reusing existing active session for vault and path hash",
 					zap.String("traceId", c.TraceID),
 					zap.Int64("uid", c.User.UID),
-					zap.String("sessionID", session.ID),
+					zap.String("sessionID", sessID),
+					zap.String("vault", vault),
 					zap.String("path", path),
 				)
-				session.Context = context
 				return session, nil
 			}
+			session.mu.Unlock()
 		}
 	}
 
-	// Clean up any existing stale sessions for the same file path hash to prevent resource leak and duplication
-	h.App.Logger().Info("FileUploadSessionCreate: cleaning existing stale sessions for path hash",
+	// Clean up any existing stale sessions for the same (vault, pathHash) only (isolated by vault, #395)
+	h.App.Logger().Info("FileUploadSessionCreate: cleaning existing stale sessions for vault and path hash",
 		zap.String("traceId", c.TraceID),
 		zap.Int64("uid", c.User.UID),
+		zap.String("vault", vault),
 		zap.String("pathHash", pathHash),
 		zap.String("path", path),
 	)
-	c.Server.CleanSessionsByPathHash(c.User.ID, pathHash)
+	c.Server.CleanSessionsByVaultAndPathHash(uidStr, vault, pathHash)
 
 	sessionID := uuid.New().String()
 	h.App.Logger().Info("FileUploadSessionCreate: creating upload session",
 		zap.String(logger.FieldTraceID, c.TraceID),
 		zap.Int64(logger.FieldUID, c.User.UID),
 		zap.String("sessionID", sessionID),
+		zap.String("vault", vault),
 		zap.String("path", path),
 		zap.String("pathHash", pathHash),
 		zap.Int64("size", size),
@@ -1521,7 +1541,6 @@ func (h *FileWSHandler) handleFileUploadSessionCreate(c *pkgapp.WebsocketClient,
 	}
 
 	// Create temp directory
-	// 创建临时目录
 	if err := os.MkdirAll(tempDir, 0754); err != nil {
 		h.logError(c, "websocket_router.file.handleFileUploadSession.MkdirAll", err)
 		return nil, err
@@ -1540,7 +1559,6 @@ func (h *FileWSHandler) handleFileUploadSessionCreate(c *pkgapp.WebsocketClient,
 	}
 
 	// Initialize chunk upload session
-	// 初始化分块上传会话
 	session := &FileUploadBinaryChunkSession{
 		ID:             sessionID,
 		Vault:          vault,
@@ -1550,19 +1568,19 @@ func (h *FileWSHandler) handleFileUploadSessionCreate(c *pkgapp.WebsocketClient,
 		Size:           size,
 		Ctime:          ctime,
 		Mtime:          mtime,
-		ChunkSize:      getChunkSizeFromConfig(cfg), // 从注入的配置获取
+		ChunkSize:      getChunkSizeFromConfig(cfg),
 		SavePath:       tempPath,
-		FileHandle:     nil, // Lazy creation in FileUploadChunkBinary // 在 FileUploadChunkBinary 中延迟创建
+		FileHandle:     nil,
 		CreatedAt:      time.Now(),
+		inflightChunks: make(map[uint32]struct{}),
 		uploadedChunks: make(map[uint32]struct{}),
 		Context:        context,
+		ClientOpID:     clientOpID,
 	}
-	// Adjust chunk size based on file size
-	// 根据文件大小调整分块大小
+	// Adjust chunk count based on file size
 	session.TotalChunks = util.Ceil(session.Size, session.ChunkSize)
 
 	// Configure timeout
-	// 配置超时时间
 	var timeout time.Duration
 	if cfg.App.UploadSessionTimeout != "" && cfg.App.UploadSessionTimeout != "0" {
 		var err error
@@ -1578,12 +1596,10 @@ func (h *FileWSHandler) handleFileUploadSessionCreate(c *pkgapp.WebsocketClient,
 	}
 
 	// Start timeout cleanup task
-	// 启动超时清理任务
 	session.CancelFunc = h.handleFileUploadSessionTimeout(c, sessionID, timeout)
 
 	// Register to global server
-	// 注册到全局服务器
-	c.Server.SetSession(c.User.ID, session.ID, session)
+	c.Server.SetSession(uidStr, session.ID, session)
 
 	return session, nil
 }
@@ -1724,6 +1740,7 @@ func (h *FileWSHandler) FileRePush(c *pkgapp.WebsocketClient, msg *pkgapp.WebSoc
 		h.respondErrorWithData(c, code.ErrorInvalidParams.WithDetails(errs.ErrorsToString()), errs, errs.MapsToString(), "websocket_router.file.FileRePush.BindAndValid", msg)
 		return
 	}
+	params.Path, params.PathHash = normalizePathAndHash(params.Path, params.PathHash)
 
 	pkgapp.NoteModifyLog(c.TraceID, c.User.UID, "FileRePush", params.Path, params.Vault)
 

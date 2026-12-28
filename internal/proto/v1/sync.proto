@@ -91,6 +91,7 @@ message NoteSyncRequest {
     repeated NoteSyncDelNote missingNotes = 6;
     int32 batchIndex = 7;
     int32 totalBatches = 8;
+    string direction = 9; // "pull", "push", or empty for bidirectional sync
 }
 
 message NoteModifyOrCreateRequest {
@@ -106,7 +107,7 @@ message NoteModifyOrCreateRequest {
     bool createOnly = 10;
     string context = 11;
     bool isConflictResolved = 12;
-    string clientOpId = 13; // Optional upload correlation ID / 可选上传关联 ID
+    string clientOpId = 13; // Opaque client operation ID echoed verbatim in the matching ACK; empty for legacy clients // 客户端操作 ID，在对应 ACK 中原样回显；旧客户端为空
 }
 
 message NoteUpdateCheckRequest {
@@ -123,6 +124,7 @@ message NoteDeleteRequest {
     string path = 2;
     string pathHash = 3;
     string context = 4;
+    string clientOpId = 5; // Opaque client operation ID echoed verbatim in the matching ACK; empty for legacy clients // 客户端操作 ID，在对应 ACK 中原样回显；旧客户端为空
 }
 
 message NoteRenameRequest {
@@ -132,6 +134,7 @@ message NoteRenameRequest {
     string oldPath = 4;
     string oldPathHash = 5;
     string context = 6;
+    string clientOpId = 7; // Opaque client operation ID echoed verbatim in the matching ACK; empty for legacy clients // 客户端操作 ID，在对应 ACK 中原样回显；旧客户端为空
 }
 
 message NoteGetRequest {
@@ -201,19 +204,21 @@ message NoteModifyAckMessage {
     int64 lastTime = 1;
     string path = 2;
     string pathHash = 3;
-    string clientOpId = 4; // Optional upload correlation ID / 可选上传关联 ID
+    string clientOpId = 4; // Opaque client operation ID echoed verbatim in the matching ACK; empty for legacy clients // 客户端操作 ID，在对应 ACK 中原样回显；旧客户端为空
 }
 
 message NoteRenameAckMessage {
     int64 lastTime = 1;
     string path = 2;
     string pathHash = 3;
+    string clientOpId = 4; // Opaque client operation ID echoed verbatim in the matching ACK; empty for legacy clients // 客户端操作 ID，在对应 ACK 中原样回显；旧客户端为空
 }
 
 message NoteDeleteAckMessage {
     int64 lastTime = 1;
     string path = 2;
     string pathHash = 3;
+    string clientOpId = 4; // Opaque client operation ID echoed verbatim in the matching ACK; empty for legacy clients // 客户端操作 ID，在对应 ACK 中原样回显；旧客户端为空
 }
 
 // ------------------------------------
@@ -229,6 +234,7 @@ message FileSyncRequest {
     repeated FileSyncDelFile missingFiles = 6;
     int32 batchIndex = 7;
     int32 totalBatches = 8;
+    string direction = 9; // "pull", "push", or empty for bidirectional sync
 }
 
 message FileSyncCheckRequest {
@@ -254,6 +260,7 @@ message FileUploadCheckRequest {
     int64 ctime = 6;
     int64 mtime = 7;
     string context = 8;
+    string clientOpId = 9; // Opaque client operation ID echoed verbatim in the matching ACK; empty for legacy clients // 客户端操作 ID，在对应 ACK 中原样回显；旧客户端为空
 }
 
 message FileDeleteRequest {
@@ -261,6 +268,7 @@ message FileDeleteRequest {
     string path = 2;
     string pathHash = 3;
     string context = 4;
+    string clientOpId = 5; // Opaque client operation ID echoed verbatim in the matching ACK; empty for legacy clients // 客户端操作 ID，在对应 ACK 中原样回显；旧客户端为空
 }
 
 message FileRenameRequest {
@@ -270,6 +278,7 @@ message FileRenameRequest {
     string oldPath = 4;
     string oldPathHash = 5;
     string context = 6;
+    string clientOpId = 7; // Opaque client operation ID echoed verbatim in the matching ACK; empty for legacy clients // 客户端操作 ID，在对应 ACK 中原样回显；旧客户端为空
 }
 
 message FileChunkDownloadRequest {
@@ -359,18 +368,21 @@ message FileRenameAckMessage {
     int64 lastTime = 1;
     string path = 2;
     string pathHash = 3;
+    string clientOpId = 4; // Opaque client operation ID echoed verbatim in the matching ACK; empty for legacy clients // 客户端操作 ID，在对应 ACK 中原样回显；旧客户端为空
 }
 
 message FileUploadAckMessage {
     int64 lastTime = 1;
     string path = 2;
     string pathHash = 3;
+    string clientOpId = 4; // Opaque client operation ID echoed verbatim in the matching ACK; empty for legacy clients // 客户端操作 ID，在对应 ACK 中原样回显；旧客户端为空
 }
 
 message FileDeleteAckMessage {
     int64 lastTime = 1;
     string path = 2;
     string pathHash = 3;
+    string clientOpId = 4; // Opaque client operation ID echoed verbatim in the matching ACK; empty for legacy clients // 客户端操作 ID，在对应 ACK 中原样回显；旧客户端为空
 }
 
 // ------------------------------------
@@ -410,6 +422,7 @@ message SettingModifyOrCreateRequest {
     int64 ctime = 6;
     int64 mtime = 7;
     string context = 8;
+    string clientOpId = 9; // Opaque client operation ID echoed verbatim in the matching ACK; empty for legacy clients // 客户端操作 ID，在对应 ACK 中原样回显；旧客户端为空
 }
 
 message SettingUpdateCheckRequest {
@@ -426,6 +439,7 @@ message SettingDeleteRequest {
     string path = 2;
     string pathHash = 3;
     string context = 4;
+    string clientOpId = 5; // Opaque client operation ID echoed verbatim in the matching ACK; empty for legacy clients // 客户端操作 ID，在对应 ACK 中原样回显；旧客户端为空
 }
 
 message SettingGetRequest {
@@ -482,12 +496,14 @@ message SettingModifyAckMessage {
     int64 lastTime = 1;
     string path = 2;
     string pathHash = 3;
+    string clientOpId = 4; // Opaque client operation ID echoed verbatim in the matching ACK; empty for legacy clients // 客户端操作 ID，在对应 ACK 中原样回显；旧客户端为空
 }
 
 message SettingDeleteAckMessage {
     int64 lastTime = 1;
     string path = 2;
     string pathHash = 3;
+    string clientOpId = 4; // Opaque client operation ID echoed verbatim in the matching ACK; empty for legacy clients // 客户端操作 ID，在对应 ACK 中原样回显；旧客户端为空
 }
 
 // ------------------------------------
@@ -514,6 +530,7 @@ message FolderSyncRequest {
     repeated FolderSyncDelFolder missingFolders = 6;
     int32 batchIndex = 7;
     int32 totalBatches = 8;
+    string direction = 9; // "pull", "push", or empty for bidirectional sync
 }
 
 message FolderCreateRequest {
@@ -521,6 +538,7 @@ message FolderCreateRequest {
     string path = 2;
     string pathHash = 3;
     string context = 4;
+    string clientOpId = 5; // Opaque client operation ID echoed verbatim in the matching ACK; empty for legacy clients // 客户端操作 ID，在对应 ACK 中原样回显；旧客户端为空
 }
 
 message FolderDeleteRequest {
@@ -528,6 +546,7 @@ message FolderDeleteRequest {
     string path = 2;
     string pathHash = 3;
     string context = 4;
+    string clientOpId = 5; // Opaque client operation ID echoed verbatim in the matching ACK; empty for legacy clients // 客户端操作 ID，在对应 ACK 中原样回显；旧客户端为空
 }
 
 message FolderRenameRequest {
@@ -537,6 +556,7 @@ message FolderRenameRequest {
     string oldPath = 4;
     string oldPathHash = 5;
     string context = 6;
+    string clientOpId = 7; // Opaque client operation ID echoed verbatim in the matching ACK; empty for legacy clients // 客户端操作 ID，在对应 ACK 中原样回显；旧客户端为空
 }
 
 // --- Folder Responses ---
@@ -577,18 +597,21 @@ message FolderModifyAckMessage {
     int64 lastTime = 1;
     string path = 2;
     string pathHash = 3;
+    string clientOpId = 4; // Opaque client operation ID echoed verbatim in the matching ACK; empty for legacy clients // 客户端操作 ID，在对应 ACK 中原样回显；旧客户端为空
 }
 
 message FolderRenameAckMessage {
     int64 lastTime = 1;
     string path = 2;
     string pathHash = 3;
+    string clientOpId = 4; // Opaque client operation ID echoed verbatim in the matching ACK; empty for legacy clients // 客户端操作 ID，在对应 ACK 中原样回显；旧客户端为空
 }
 
 message FolderDeleteAckMessage {
     int64 lastTime = 1;
     string path = 2;
     string pathHash = 3;
+    string clientOpId = 4; // Opaque client operation ID echoed verbatim in the matching ACK; empty for legacy clients // 客户端操作 ID，在对应 ACK 中原样回显；旧客户端为空
 }
 
 // ------------------------------------
