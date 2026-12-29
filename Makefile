@@ -59,9 +59,9 @@ all: test build-all
 # 简单目标
 # -------------------------
 sup:
+	node scripts/process_kofi.js
 	node scripts/fetch_qq_docs.mjs
 	node scripts/process_qq_docs.js
-	node scripts/process_kofi.js
 	node scripts/process_support.mjs --model deepseek-ai/DeepSeek-V4.1-Flash
 
 sup-md:

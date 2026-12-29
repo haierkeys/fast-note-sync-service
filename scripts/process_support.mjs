@@ -409,16 +409,45 @@ function generateMd(data, langCode, translationMap) {
     md += `| ${rowValues.join(' | ')} |\n`;
   }
 
-  const now = new Date();
+  // Use the latest transaction timestamp across QQ & Ko-fi tables (fallback to now)
+  // 使用 QQ 与 Ko-fi 合并记录中的最新一条时间作为底部更新时间（无有效时间时回退当前时间）
+  const latestDate = getLatestDate(data);
   const timestamp = langCode.startsWith('zh') || langCode === 'ja' || langCode === 'ko'
-      ? now.toLocaleString('zh-CN', { hour12: false })
-      : now.toUTCString();
+      ? formatDateYMDHMS(latestDate)
+      : latestDate.toUTCString();
 
   md += `\n\n--- \n*${conf.footer}${timestamp}*`;
 
   const filePath = path.join(base_dir, 'docs', `Support.${langCode}.md`);
   fs.writeFileSync(filePath, md, 'utf-8');
   console.log(`  📝 Saved MD: ${filePath}`);
+}
+
+function formatDateYMDHMS(date) {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  const hh = String(date.getHours()).padStart(2, '0');
+  const mm = String(date.getMinutes()).padStart(2, '0');
+  const ss = String(date.getSeconds()).padStart(2, '0');
+  return `${y}/${m}/${d} ${hh}:${mm}:${ss}`;
+}
+
+/**
+ * Find the latest valid record timestamp across merged QQ & Ko-fi rows.
+ * 遍历合并后的 QQ 与 Ko-fi 记录，返回最新一条记录的 Date（无有效时间时回退当前时间）。
+ * @param {Array<Record<string, string>>} data
+ * @returns {Date}
+ */
+function getLatestDate(data) {
+  let maxTs = 0;
+  for (const row of data) {
+    const ts = parseDate(row['收款时间']);
+    if (ts > maxTs) {
+      maxTs = ts;
+    }
+  }
+  return maxTs > 0 ? new Date(maxTs) : new Date();
 }
 
 function parseDate(dateStr) {

@@ -215,15 +215,100 @@ async function fetchKofiCsv(cookie) {
         throw new Error(`Failed to fetch, status code: ${response.statusCode}`);
     }
 
+    // Detect login redirect when KOFI_COOKIE has expired
+    // 检测是否因 KOFI_COOKIE 失效被重定向至 Ko-fi 登录页
+    if (/\/account\/login/i.test(response.url || '')) {
+        throw new Error(`KOFI_COOKIE appears invalid or expired (redirected to login page: ${response.url}). / KOFI_COOKIE 可能已失效，请求被重定向至登录页。`);
+    }
+
+    // Reject HTML or JSON error responses before treating the body as CSV
+    // 拦截 HTML / JSON 错误响应，避免将非 CSV 内容当作交易数据
+    const contentType = String(response.headers?.['content-type'] || '').toLowerCase();
+    if (contentType.includes('text/html') || contentType.includes('application/json')) {
+        throw new Error(`Unexpected response Content-Type "${contentType}" (expected CSV; KOFI_COOKIE may be expired). / 响应类型为 "${contentType}"，不是合法 CSV（KOFI_COOKIE 可能已失效）。`);
+    }
+
     return response.body;
 }
 
 /**
+ * Validate that downloaded or local Ko-fi CSV content is structurally valid.
+ * 校验下载或本地读取的 Ko-fi CSV 内容是否合法，防止 Cookie 失效时用错误页面覆盖已有文件。
+ * @param {string} csvData
+ * @returns {{ valid: boolean, reason?: string }}
+ */
+function validateKofiCsv(csvData) {
+    if (!csvData || typeof csvData !== 'string') {
+        return { valid: false, reason: '内容为空或不是字符串 / Content is empty or not a string.' };
+    }
+
+    const cleaned = csvData.replace(/^\uFEFF/, '').trim();
+    if (!cleaned) {
+        return { valid: false, reason: 'CSV 内容为空 / CSV content is empty.' };
+    }
+
+    if (/^(<!doctype|<html|<head|<body|<script|\{)/i.test(cleaned)) {
+        return {
+            valid: false,
+            reason: '返回内容为 HTML/JSON 而非 CSV（KOFI_COOKIE 可能已失效）/ Response is HTML/JSON instead of CSV (KOFI_COOKIE may be expired).'
+        };
+    }
+
+    const lines = cleaned.split(/\r?\n/).filter(line => line.trim() !== '');
+    if (lines.length < 2) {
+        return {
+            valid: false,
+            reason: 'CSV 仅包含表头或为空，未包含交易数据行 / CSV contains no data rows.'
+        };
+    }
+
+    const headers = parseCsvLine(lines[0]).map(h => h.replace(/^\uFEFF/, '').trim().toLowerCase());
+    if (headers.length < 4) {
+        return {
+            valid: false,
+            reason: `CSV 表头列数异常（${headers.length} 列）/ Unexpected CSV header column count (${headers.length}).`
+        };
+    }
+
+    const idxDate = headers.findIndex(h => h.includes('date'));
+    const idxAmount = headers.findIndex(h => h === 'amount' || h === 'received' || h === 'given');
+    const idxCurrency = headers.findIndex(h => h === 'currency');
+    const missing = [];
+    if (idxDate < 0) missing.push('date');
+    if (idxAmount < 0) missing.push('amount/received/given');
+    if (idxCurrency < 0) missing.push('currency');
+    if (missing.length > 0) {
+        return {
+            valid: false,
+            reason: `CSV 表头缺少必要列: ${missing.join(', ')} / Missing required CSV columns: ${missing.join(', ')}.`
+        };
+    }
+
+    const firstFields = parseCsvLine(lines[1]);
+    if (firstFields.length < headers.length) {
+        return {
+            valid: false,
+            reason: `首条数据行列数 (${firstFields.length}) 少于表头列数 (${headers.length}) / First data row has fewer columns than header.`
+        };
+    }
+
+    const firstDateStr = formatKofiDate((firstFields[idxDate] || '').trim());
+    if (!parseRecordDate(firstDateStr)) {
+        return {
+            valid: false,
+            reason: `首条数据行时间字段无法解析: "${firstFields[idxDate]}" / Invalid date in first data row: "${firstFields[idxDate]}".`
+        };
+    }
+
+    return { valid: true };
+}
+
+/**
  * Main execution flow / 主执行流程
- * 1. 默认模式强制要求配置 KOFI_COOKIE，通过 API 拉取并将原始 CSV 覆盖保存至 .cache/kofi-csv/Support_kofi_Raw.csv
- *    Default mode requires KOFI_COOKIE, fetches via API, and saves raw CSV to .cache/kofi-csv/Support_kofi_Raw.csv.
- * 2. 仅在传入 `--local` 时跳过 Cookie 检查，直接读取本地原始文件 .cache/kofi-csv/Support_kofi_Raw.csv
- *    Only when `--local` is passed, skips cookie check and reads .cache/kofi-csv/Support_kofi_Raw.csv directly.
+ * 1. 默认模式强制要求配置 KOFI_COOKIE，通过 API 拉取并校验 CSV 合法后覆盖保存至 .cache/kofi-csv/Support_kofi_Raw.csv
+ *    Default mode requires KOFI_COOKIE, fetches via API, validates CSV, and saves raw CSV to .cache/kofi-csv/Support_kofi_Raw.csv.
+ * 2. 仅在传入 `--local` 时跳过 Cookie 检查，直接读取并校验本地原始文件 .cache/kofi-csv/Support_kofi_Raw.csv
+ *    Only when `--local` is passed, skips cookie check and reads/validates .cache/kofi-csv/Support_kofi_Raw.csv directly.
  * 3. 动态识别表头索引，提取目标字段并进行数据清洗与标准化处理（仅保留滚动近 1 年内的数据）
  * 4. 排序数据：优先按时间降序（最新在前），时间相同时按赞助金额降序
  * 5. 将处理后的结果覆盖写入目标文件 .cache/Support_kofi.csv
@@ -245,6 +330,13 @@ async function main() {
             console.error(`Error reading local file ${RAW_FILE}:`, err);
             process.exit(1);
         }
+
+        const validation = validateKofiCsv(csvData);
+        if (!validation.valid) {
+            console.error(`Error: Local Ko-fi CSV is invalid: ${validation.reason}`);
+            console.error(`未覆盖现有 ${OUTPUT_FILE}，请检查 ${RAW_FILE}。`);
+            process.exit(1);
+        }
     } else {
         const cookie = await getKofiCookie();
         if (!cookie) {
@@ -261,15 +353,21 @@ async function main() {
         } catch (err) {
             console.error("Error processing Ko-fi data:", err);
             console.error("\n==========================================================================");
-            console.error("💡 提示 (Cloudflare WAF 拦截 403 避坑指南):");
-            console.error("由于 Ko-fi 使用了 Cloudflare WAF 安全系统，Node.js 客户端的 TLS/HTTP2 特征");
-            console.error("与真实浏览器不完全匹配，即使 Cookie 最新，也可能会被拦截返回 403 Challenge。");
-            console.error("\n🛠️ 本地备用解决方案 (推荐):");
-            console.error(`1. 登录 Ko-fi，在浏览器中点击下载交易 CSV 文件`);
-            console.error(`2. 将下载好的 CSV 文件重命名为: Support_kofi_Raw.csv`);
-            console.error(`3. 移动或保存至 .cache/kofi-csv 目录下，路径为: ${RAW_FILE}`);
-            console.error(`4. 显式执行: node scripts/process_kofi.js --local`);
+            console.error("💡 提示 (KOFI_COOKIE 失效或 Cloudflare WAF 拦截 403):");
+            console.error("1. 如果提示重定向登录页 / 非 CSV / Cookie 失效，请重新登录 Ko-fi 并更新 .env 中的 KOFI_COOKIE。");
+            console.error("2. 如遇 Cloudflare 403 拦截，可手动下载交易 CSV 重命名为 Support_kofi_Raw.csv，");
+            console.error(`   保存至 ${RAW_FILE}，然后显式执行: node scripts/process_kofi.js --local`);
             console.error("==========================================================================\n");
+            process.exit(1);
+        }
+
+        // Validate downloaded CSV before overwriting RAW_FILE or OUTPUT_FILE
+        // 写入 RAW_FILE 和 OUTPUT_FILE 之前先校验 CSV 合法性，防止坏数据覆盖已有文件
+        const validation = validateKofiCsv(csvData);
+        if (!validation.valid) {
+            console.error(`Error: Downloaded Ko-fi CSV is invalid: ${validation.reason}`);
+            console.error("请重新登录 Ko-fi 并更新 .env 中的 KOFI_COOKIE。");
+            console.error(`已保留现有文件，未覆盖 ${RAW_FILE} 和 ${OUTPUT_FILE}。`);
             process.exit(1);
         }
 
@@ -380,4 +478,8 @@ async function main() {
     }
 }
 
-main();
+if (require.main === module) {
+    main();
+}
+
+module.exports = { validateKofiCsv };
