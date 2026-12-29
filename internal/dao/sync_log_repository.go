@@ -5,7 +5,6 @@ package dao
 import (
 	"context"
 	"strconv"
-	"strings"
 	"sync"
 	"time"
 
@@ -120,15 +119,6 @@ func (r *syncLogRepository) CreateBatch(ctx context.Context, logs []*domain.Sync
 	})
 }
 
-// escapeSyncLogLike escapes LIKE wildcards using '!' as the escape character.
-// escapeSyncLogLike 使用 '!' 作为转义符转义 LIKE 通配符。
-func escapeSyncLogLike(value string) string {
-	value = strings.ReplaceAll(value, "!", "!!")
-	value = strings.ReplaceAll(value, "%", "!%")
-	value = strings.ReplaceAll(value, "_", "!_")
-	return value
-}
-
 // List retrieves sync logs for a user with optional filters and pagination
 // List 按条件分页查询用户的同步日志
 func (r *syncLogRepository) List(ctx context.Context, uid int64, logType, action, keyword string, page, pageSize int) ([]*domain.SyncLog, int64, error) {
@@ -150,17 +140,7 @@ func (r *syncLogRepository) ListByVault(ctx context.Context, uid int64, vaultID 
 	if action != "" {
 		query = query.Where("action = ?", action)
 	}
-	if keyword = strings.TrimSpace(keyword); keyword != "" {
-		pattern := "%" + escapeSyncLogLike(strings.ToLower(keyword)) + "%"
-		fields := []string{"path", "changed_fields", "action", "type", "client_name", "client_type", "client_version", "message"}
-		clauses := make([]string, 0, len(fields))
-		args := make([]any, 0, len(fields))
-		for _, field := range fields {
-			clauses = append(clauses, "LOWER("+field+") LIKE ? ESCAPE '!'")
-			args = append(args, pattern)
-		}
-		query = query.Where("("+strings.Join(clauses, " OR ")+")", args...)
-	}
+	query = filterSyncLogKeyword(query, keyword)
 
 	var total int64
 	if err := query.Count(&total).Error; err != nil {

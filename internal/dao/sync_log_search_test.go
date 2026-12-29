@@ -35,8 +35,14 @@ func TestLogPageIsScopedBeforeCountingAndEscapesKeywords(t *testing.T) {
 		}
 	}
 
+	// Matching client names in other vaults and accounts must not fill a third page.
+	items, total, err := r.ListByVault(ctx, 1, 2, "", "", "  Laptop  ", 3, 1)
+	require.NoError(t, err)
+	require.Equal(t, int64(2), total)
+	require.Empty(t, items)
+
 	// Whitespace-only keyword is ignored and wildcards alone do not match unrelated paths.
-	items, total, err := r.ListByVault(ctx, 1, 2, "note", "modify", "   ", 1, 10)
+	items, total, err = r.ListByVault(ctx, 1, 2, "note", "modify", "   ", 1, 10)
 	require.NoError(t, err)
 	require.Equal(t, int64(2), total)
 	require.Len(t, items, 2)

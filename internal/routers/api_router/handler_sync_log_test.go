@@ -12,7 +12,6 @@ import (
 	"github.com/go-playground/locales/en"
 	ut "github.com/go-playground/universal-translator"
 	"github.com/haierkeys/fast-note-sync-service/internal/app"
-	"github.com/haierkeys/fast-note-sync-service/internal/domain"
 	"github.com/haierkeys/fast-note-sync-service/internal/dto"
 	"github.com/haierkeys/fast-note-sync-service/internal/service"
 	svcmocks "github.com/haierkeys/fast-note-sync-service/internal/service/mocks"
@@ -23,13 +22,11 @@ import (
 )
 
 type stubSyncLogListService struct {
+	service.SyncLogService
 	mock.Mock
 }
 
 var _ service.SyncLogService = (*stubSyncLogListService)(nil)
-
-func (s *stubSyncLogListService) Log(int64, int64, domain.SyncLogType, domain.SyncLogAction, string, string, string, string, string, string, int64) {
-}
 
 func (s *stubSyncLogListService) List(ctx context.Context, uid int64, vaultID int64, logType, action, keyword string, page, pageSize int) ([]*dto.SyncLogDTO, int64, error) {
 	args := s.Called(ctx, uid, vaultID, logType, action, keyword, page, pageSize)
@@ -38,9 +35,6 @@ func (s *stubSyncLogListService) List(ctx context.Context, uid int64, vaultID in
 	}
 	return args.Get(0).([]*dto.SyncLogDTO), args.Get(1).(int64), args.Error(2)
 }
-
-func (s *stubSyncLogListService) CleanupByTime(context.Context, int64) error { return nil }
-func (s *stubSyncLogListService) Shutdown(context.Context) error             { return nil }
 
 func newSyncLogTestContext(target string, uid int64, allowedVaults string) (*gin.Context, *httptest.ResponseRecorder) {
 	w := httptest.NewRecorder()
