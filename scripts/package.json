@@ -4,6 +4,7 @@
   "description": "Scripts for Fast Note Sync Service",
   "main": "process_kofi.js",
   "dependencies": {
-    "got-scraping": "^4.0.0"
+    "got-scraping": "^4.0.0",
+    "playwright-core": "^1.66.1"
   }
 }

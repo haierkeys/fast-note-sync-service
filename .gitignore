@@ -93,6 +93,7 @@ CLAUDE.md
 # Python virtual environment
 .venv/
 docs/.support-translate-dict.json
+.cache/
 
 
 
