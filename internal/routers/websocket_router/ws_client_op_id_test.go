@@ -2,7 +2,6 @@ package websocket_router
 
 import (
 	"bytes"
-	"context"
 	stdjson "encoding/json"
 	"path/filepath"
 	"strings"
@@ -1276,6 +1275,7 @@ type recordedSyncLog struct {
 }
 
 type stubSyncLogService struct {
+	service.SyncLogService
 	mu      sync.Mutex
 	entries []recordedSyncLog
 }
@@ -1291,13 +1291,6 @@ func (s *stubSyncLogService) Log(_ int64, _ int64, logType domain.SyncLogType, a
 		changedFields: changedFields,
 	})
 }
-
-func (s *stubSyncLogService) List(context.Context, int64, int64, string, string, int, int) ([]*dto.SyncLogDTO, int64, error) {
-	return nil, 0, nil
-}
-
-func (s *stubSyncLogService) CleanupByTime(context.Context, int64) error { return nil }
-func (s *stubSyncLogService) Shutdown(context.Context) error             { return nil }
 
 // TestNoteSync_SyncLogRecordsNoteTypeNotDirection verifies NoteSync sync_start audit logs
 // use domain.SyncLogTypeNote (never "pull"/"push") and preserve direction in changedFields.
