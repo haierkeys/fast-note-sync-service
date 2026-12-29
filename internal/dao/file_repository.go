@@ -264,16 +264,19 @@ func (r *fileRepository) GetByPath(ctx context.Context, path string, vaultID, ui
 // GetByPathLike retrieves file by path suffix
 // GetByPathLike 根据路径后缀获取文件
 func (r *fileRepository) GetByPathLike(ctx context.Context, path string, vaultID, uid int64) (*domain.File, error) {
-	u := r.file(uid).File
-	m, err := u.WithContext(ctx).Where(
-		u.VaultID.Eq(vaultID),
-		u.Path.Like("%"+path),
-		u.Action.Neq("delete"),
-	).First()
-	if err != nil {
+	_ = r.file(uid)
+	db := r.dao.ResolveDB(r.GetKey(uid))
+	if db == nil {
+		return nil, gorm.ErrRecordNotFound
+	}
+	escaped := strings.NewReplacer("!", "!!", "%", "!%", "_", "!_").Replace(path)
+	var m model.File
+	if err := db.WithContext(ctx).
+		Where("vault_id = ? AND path LIKE ? ESCAPE '!' AND action <> ?", vaultID, "%"+escaped, "delete").
+		First(&m).Error; err != nil {
 		return nil, err
 	}
-	return r.toDomain(m, uid), nil
+	return r.toDomain(&m, uid), nil
 }
 
 // Create creates a file

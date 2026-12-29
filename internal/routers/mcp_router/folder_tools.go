@@ -24,8 +24,11 @@ func registerFolderTools(srv *mcpsrv.MCPServer, appContainer *app.App, wss *pkga
 		mcp.WithString("path", mcp.Required(), mcp.Description("Exact vault-relative folder path to delete recursively.")),
 		mcp.WithOutputSchema[mcpFolderMutationOutput](),
 	)
-	srv.AddTool(writeMCPTool(toolDeleteFolder, cfg, true, "notes:write"), func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+	srv.AddTool(writeMCPTool(toolDeleteFolder, cfg, true, "notes:write", "files:write"), func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 		if err := checkPermission(ctx, "note_w"); err != nil {
+			return mcp.NewToolResultError(err.Error()), nil
+		}
+		if err := checkPermission(ctx, "file_w"); err != nil {
 			return mcp.NewToolResultError(err.Error()), nil
 		}
 		uid := getUIDFromContext(ctx)

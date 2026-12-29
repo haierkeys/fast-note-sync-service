@@ -3,13 +3,19 @@ package middleware
 import (
 	"crypto/tls"
 	"net"
+	"strings"
 
 	"github.com/gin-gonic/gin"
 )
 
 // Proxy handles proxy headers and restores original request information based on trusted proxies
 // Proxy 根据可信代理处理代理头部并恢复原始请求信息
-func Proxy(trustedProxies []string) gin.HandlerFunc {
+func Proxy(trustedProxies []string, trustCF ...bool) gin.HandlerFunc {
+	allowCF := len(trustCF) > 0 && trustCF[0]
+	return ProxyWithConfig(trustedProxies, func() bool { return allowCF })
+}
+
+func ProxyWithConfig(trustedProxies []string, trustCF func() bool) gin.HandlerFunc {
 	// If trustedProxies is empty, default to loopback addresses only
 	// 如果 trustedProxies 为空，默认只信任本地回环地址
 	if len(trustedProxies) == 0 {
@@ -91,9 +97,13 @@ func Proxy(trustedProxies []string) gin.HandlerFunc {
 		// 仅当 TCP 直连来源为回环地址（127.0.0.1 / ::1）时，才信任 CF-Connecting-IP 头。
 		// 这是本地 cloudflared 进程的唯一特征——它是唯一从回环地址连接并注入该头的实体。
 		// 外部攻击者直连源站时，无法在 TCP 层伪造回环地址，因此此头会被忽略。
-		if cfIP := c.GetHeader("CF-Connecting-IP"); cfIP != "" {
-			if remoteHost == "127.0.0.1" || remoteHost == "::1" {
-				c.Request.RemoteAddr = cfIP + ":0"
+		if trustCF != nil && trustCF() {
+			if cfIP := strings.TrimSpace(c.GetHeader("CF-Connecting-IP")); cfIP != "" {
+				if remoteHost == "127.0.0.1" || remoteHost == "::1" {
+					if parsedIP := net.ParseIP(cfIP); parsedIP != nil {
+						c.Request.RemoteAddr = net.JoinHostPort(parsedIP.String(), "0")
+					}
+				}
 			}
 		}
 

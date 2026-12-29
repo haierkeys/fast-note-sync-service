@@ -16,6 +16,7 @@ import (
 	"github.com/haierkeys/fast-note-sync-service/pkg/logger"
 	"github.com/haierkeys/fast-note-sync-service/pkg/safego"
 	"github.com/haierkeys/fast-note-sync-service/pkg/timex"
+	"github.com/haierkeys/fast-note-sync-service/pkg/util"
 	"golang.org/x/sync/singleflight"
 
 	"github.com/gin-gonic/gin"
@@ -784,12 +785,48 @@ func (c *WebsocketClient) writeMessage(opcode gws.Opcode, payload []byte) error 
 	return err
 }
 
+func broadcastActionPerm(action string) string {
+	switch {
+	case strings.HasPrefix(action, "NoteSync"),
+		strings.HasPrefix(action, "FolderSync"),
+		action == "ShareSyncRefresh":
+		return "note_r"
+	case strings.HasPrefix(action, "FileSync"):
+		return "file_r"
+	case strings.HasPrefix(action, "SettingSync"):
+		return "config_r"
+	default:
+		return ""
+	}
+}
+
+func (c *WebsocketClient) canReceiveBroadcast(vault, action string) bool {
+	if c == nil || c.User == nil {
+		return false
+	}
+	if vault != "" && c.Vaults != "" && !util.VerifyVaultAccess(c.Vaults, vault) {
+		return false
+	}
+	return VerifyPermissions(c.Scope, "ws", c.ClientType(), broadcastActionPerm(action))
+}
+
+func (c *WebsocketClient) safeWriteClose(status uint16, reason []byte) {
+	if c == nil || c.conn == nil {
+		return
+	}
+	if nc := c.conn.NetConn(); nc != nil {
+		_ = nc.SetWriteDeadline(time.Now().Add(WSPingWriteTimeout * time.Second))
+	}
+	_ = c.conn.WriteClose(status, reason)
+}
+
 func (c *WebsocketClient) sendBroadcast(content *Res, actionType string, isExcludeSelf bool) {
 	// 持锁期间只拷贝目标连接列表，随后立即释放锁——WriteMessage 本身可能阻塞（慢设备/网络抖动），
 	// 不应该在持有 c.Server.mu 期间发生，否则会拖慢该用户下所有其他并发操作。
 	// Only copy the target connection list while holding the lock, then release it right
 	// away — WriteMessage can block (slow device / network jitter) and must not happen
 	// while holding c.Server.mu, or it stalls every other concurrent operation for this user.
+	vault, _ := content.Vault.(string)
 	c.Server.mu.RLock()
 	targets := make([]*WebsocketClient, 0, len(c.UserClients))
 	for _, uc := range c.UserClients {
@@ -797,6 +834,9 @@ func (c *WebsocketClient) sendBroadcast(content *Res, actionType string, isExclu
 			continue
 		}
 		if isExcludeSelf && uc.conn == c.conn {
+			continue
+		}
+		if !uc.canReceiveBroadcast(vault, actionType) {
 			continue
 		}
 		targets = append(targets, uc)
@@ -842,7 +882,7 @@ func (c *WebsocketClient) sendBroadcast(content *Res, actionType string, isExclu
 
 			if err != nil {
 				if uc.failCount.Add(1) == 4 {
-					uc.conn.WriteClose(1000, []byte("broadcast failed"))
+					uc.safeWriteClose(1000, []byte("broadcast failed"))
 				}
 			} else {
 				uc.failCount.Store(0)
@@ -1004,7 +1044,7 @@ func (w *WebsocketServer) KickClient(traceID string) bool {
 	}
 
 	if client.conn != nil {
-		client.conn.WriteClose(1000, []byte("kicked by admin"))
+		client.safeWriteClose(1000, []byte("kicked by admin"))
 	}
 	return true
 }
@@ -1457,8 +1497,8 @@ func (w *WebsocketServer) GetActiveTokenClients(uid int64) map[int64][]string {
 // UpdateTokenScope updates the scope of all active connections for a specific token
 // UpdateTokenScope 更新特定令牌所有活动连接的权限范围
 func (w *WebsocketServer) UpdateTokenScope(uid int64, tokenID int64, newScope string) {
-	w.mu.RLock()
-	defer w.mu.RUnlock()
+	w.mu.Lock()
+	defer w.mu.Unlock()
 
 	uidStr := strconv.FormatInt(uid, 10)
 	if clients, ok := w.userClients[uidStr]; ok {
@@ -1475,16 +1515,20 @@ func (w *WebsocketServer) UpdateTokenScope(uid int64, tokenID int64, newScope st
 // KickToken 关闭特定令牌的所有连接
 func (w *WebsocketServer) KickToken(uid int64, tokenID int64) {
 	w.mu.RLock()
-	defer w.mu.RUnlock()
-
 	uidStr := strconv.FormatInt(uid, 10)
+	var targets []*WebsocketClient
 	if clients, ok := w.userClients[uidStr]; ok {
 		for _, client := range clients {
 			if client.TokenID == tokenID {
-				log(LogInfo, "WS KickToken", zap.Int64("uid", uid), zap.Int64("tokenID", tokenID))
-				client.conn.WriteClose(1000, []byte("TokenRotatedOrRevoked"))
+				targets = append(targets, client)
 			}
 		}
+	}
+	w.mu.RUnlock()
+
+	for _, client := range targets {
+		log(LogInfo, "WS KickToken", zap.Int64("uid", uid), zap.Int64("tokenID", tokenID))
+		client.safeWriteClose(1000, []byte("TokenRotatedOrRevoked"))
 	}
 }
 
@@ -1502,9 +1546,7 @@ func (w *WebsocketServer) CloseAllConnections() {
 	w.mu.RUnlock()
 
 	for _, c := range clients {
-		if c.conn != nil {
-			_ = c.conn.WriteClose(1001, []byte("server shutting down"))
-		}
+		c.safeWriteClose(1001, []byte("server shutting down"))
 	}
 }
 
@@ -1762,17 +1804,17 @@ func (w *WebsocketServer) OnMessage(conn *gws.Conn, message *gws.Message) {
 		prefix := string(data[:2])
 		payload := data[2:]
 
-		// Create a deep copy of the payload to prevent gws from recycling or reusing the underlying buffer during asynchronous processing
-		// 创建 payload 的深拷贝，防止异步处理时底层缓冲区被 gws 回收或重用
-		payloadCopy := make([]byte, len(payload))
-		copy(payloadCopy, payload)
-
 		if handler, ok := w.binaryHandlers[prefix]; ok {
-			// Binary upload handlers bypass the text/protobuf authentication interceptor.
+			// Binary upload handlers bypass the text/protobuf authentication interceptor;
+			// reject unauthenticated frames before copying payload into memory.
 			if c.User == nil {
 				c.ToResponse(code.ErrorNotUserAuthToken)
 				return
 			}
+			// Create a deep copy of the payload to prevent gws from recycling or reusing the underlying buffer during asynchronous processing
+			// 创建 payload 的深拷贝，防止异步处理时底层缓冲区被 gws 回收或重用
+			payloadCopy := make([]byte, len(payload))
+			copy(payloadCopy, payload)
 			// Submit task through Worker Pool
 			// 通过 Worker Pool 提交任务
 			err := w.app.SubmitTaskAsync(c.Context(), func(ctx context.Context) error {
@@ -1812,6 +1854,8 @@ func (w *WebsocketServer) OnMessage(conn *gws.Conn, message *gws.Message) {
 				return
 			}
 
+			payloadCopy := make([]byte, len(payload))
+			copy(payloadCopy, payload)
 			action, innerPayload, err := w.EnvelopeDecoder(payloadCopy)
 			if err != nil {
 				log(LogError, "WS OnMessage Protobuf Envelope decode failed", zap.Error(err), zap.String("uid", uid))
@@ -1921,8 +1965,10 @@ func (w *WebsocketServer) BroadcastToUser(uid int64, code *code.Code, action str
 		content.Details = strings.Join(code.Details(), ",")
 	}
 
+	vault := ""
 	if code.HaveVault() {
-		content.Vault = code.Vault()
+		vault = code.Vault()
+		content.Vault = vault
 	}
 
 	responseBytes, _ = json.Marshal(content)
@@ -1935,14 +1981,14 @@ func (w *WebsocketServer) BroadcastToUser(uid int64, code *code.Code, action str
 	defer b.Close()
 
 	for _, uc := range userClients {
-		if uc.conn == nil {
+		if uc.conn == nil || !uc.canReceiveBroadcast(vault, action) {
 			continue
 		}
 		client := uc
 		handleResult := func(err error) {
 			if err != nil {
 				if client.failCount.Add(1) == 4 {
-					client.conn.WriteClose(1000, []byte("broadcast failed"))
+					client.safeWriteClose(1000, []byte("broadcast failed"))
 				}
 			} else {
 				client.failCount.Store(0)
