@@ -4,7 +4,7 @@ const os = require('os');
 
 const cacheDir = path.join(__dirname, '..', '.cache', 'qq-docs-csv');
 const downloadsDir = path.join(os.homedir(), 'Downloads');
-const outputFile = path.join(__dirname, '..', 'docs', 'Support.csv');
+const outputFile = path.join(__dirname, '..', '.cache', 'Support.csv');
 
 /**
  * Find the latest matching source CSV across project .cache/qq-docs-csv/ and ~/Downloads.
@@ -59,11 +59,20 @@ function processCsv() {
     const dataLines = lines.slice(8).filter(line => line.trim() !== '');
 
     const dataRows = [];
+    // Rolling 1-year cutoff from current time / 以当前时间往前推 1 个自然年作为滚动截止时间
+    const oneYearAgo = new Date();
+    oneYearAgo.setFullYear(oneYearAgo.getFullYear() - 1);
+    let skippedOldCount = 0;
 
     dataLines.forEach(line => {
         const fields = parseCsvLine(line);
         if (fields.length >= 9) {
             const time = fields[0].trim();
+            const recordDate = parseRecordDate(time);
+            if (!recordDate || recordDate < oneYearAgo) {
+                skippedOldCount++;
+                return;
+            }
             const item = fields[3].trim();
             const amountStr = fields[4].trim();
             const message = fields[6].trim();
@@ -110,8 +119,31 @@ function processCsv() {
         result.push(rowStr);
     });
 
+    // Ensure output directory exists before writing / 写入前确保输出目录存在
+    fs.mkdirSync(path.dirname(outputFile), { recursive: true });
     fs.writeFileSync(outputFile, result.join('\n') + '\n', 'utf8');
-    console.log(`Successfully processed and sorted. Saved to ${outputFile}`);
+    console.log(`Successfully processed and sorted ${dataRows.length} transactions (skipped ${skippedOldCount} older than 1 year). Saved to ${outputFile}`);
+}
+
+/**
+ * Parse a "YYYY/MM/DD HH:mm:ss" (or hyphen-separated) timestamp as local Date.
+ * 解析 "YYYY/MM/DD HH:mm:ss"（兼容短横线分隔）时间字符串为本地 Date 对象，失败返回 null。
+ * @param {string} dateStr
+ * @returns {Date|null}
+ */
+function parseRecordDate(dateStr) {
+    if (!dateStr) return null;
+    const m = dateStr.trim().match(/^(\d{4})[/-](\d{1,2})[/-](\d{1,2})(?:\s+(\d{1,2}):(\d{1,2})(?::(\d{1,2}))?)?$/);
+    if (!m) return null;
+    const date = new Date(
+        Number(m[1]),
+        Number(m[2]) - 1,
+        Number(m[3]),
+        m[4] ? Number(m[4]) : 0,
+        m[5] ? Number(m[5]) : 0,
+        m[6] ? Number(m[6]) : 0
+    );
+    return isNaN(date.getTime()) ? null : date;
 }
 
 function parseCsvLine(line) {

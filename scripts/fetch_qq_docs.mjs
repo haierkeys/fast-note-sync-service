@@ -428,7 +428,7 @@ async function saveDownload(download, fallbackTitle = "") {
   await download.saveAs(targetPath);
   const stat = fs.statSync(targetPath);
   console.log(`💾 导出完成 / Export saved: ${targetPath} (${stat.size} bytes)`);
-  console.log("👉 现在可继续运行 `make sup` 或 `node scripts/process_support_csv.js` 处理最新数据。");
+  console.log("👉 现在可继续运行 `make sup` 或 `node scripts/process_qq_docs.js` 处理最新数据。");
 }
 
 /**

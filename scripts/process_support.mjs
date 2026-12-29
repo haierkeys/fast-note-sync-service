@@ -2,7 +2,7 @@
  * 打赏支持者名单处理与翻译脚本 (Support List Processor & Translator)
  *
  * 核心功能:
- * 1. 读取 清洗过数据的 `docs/Support.csv`，提取所有的“收款项”和“留言”。
+ * 1. 读取 清洗过数据的 `.cache/Support.csv`（以及 `.cache/Support_kofi.csv`），提取所有的“收款项”和“留言”。
  * 2. 采用 MD5 字典缓存机制 (`docs/.support-translate-dict.json`)，仅翻译新增的条目，大幅节省 API 费用和时间。
  * 3. 采用 OpenAI 兼容的大模型 API 进行批次翻译，支持流式响应。
  * 4. 自动生成多语言版本的 `Support.{lang}.json` 以及 `Support.{lang}.md` 文件。
@@ -27,7 +27,7 @@ import fs from "node:fs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const base_dir = path.resolve(__dirname, "..");
-const input_csv = path.join(base_dir, "docs", "Support.csv");
+const input_csv = path.join(base_dir, ".cache", "Support.csv");
 const DICT_FILE = path.join(base_dir, "docs", ".support-translate-dict.json");
 const ENV_FILE = path.join(base_dir, ".env");
 
@@ -75,6 +75,7 @@ const LANG_CONFIG = {
     title: "Supporters List",
     quote: "Thank you very much for supporting this project! Every donation is the driving force for my continuous maintenance and iteration. ❤️",
     listTitle: "Acknowledgement List",
+    listNote: "Showing supporter records from the past 1 year",
     headers: ["Time", "Item", "Amount", "Name", "Message"],
     footer: "Last updated on: "
   },
@@ -83,6 +84,7 @@ const LANG_CONFIG = {
     title: "支持者名单 (Thanks to Supporters)",
     quote: "非常感谢大家对本项目的支持！每一份打赏都是我持续维护和迭代的动力。 ❤️",
     listTitle: "致谢列表",
+    listNote: "仅展示近一年内的赞助记录",
     headers: ["收款时间", "收款项", "金额", "昵称", "留言"],
     footer: "本数据最后更新于："
   },
@@ -91,6 +93,7 @@ const LANG_CONFIG = {
     title: "支持者名單 (Thanks to Supporters)",
     quote: "非常感謝大家對本項目的支持！每一份打賞都是我持續維護和迭代的動力。 ❤️",
     listTitle: "致謝列表",
+    listNote: "僅展示近一年內的贊助記錄",
     headers: ["收款時間", "收款項", "金額", "昵稱", "留言"],
     footer: "本數據最後更新於："
   },
@@ -99,6 +102,7 @@ const LANG_CONFIG = {
     title: "サポーターリスト",
     quote: "このプロジェクトを応援していただき、誠にありがとうございます！皆様からのご支援は、継続的なメンテナンスと開発の原動力となっています。 ❤️",
     listTitle: "謝辞リスト",
+    listNote: "過去1年間のサポーター記録のみ表示しています",
     headers: ["受領时间", "项目", "金额", "昵称", "メッセージ"],
     footer: "最終更新日："
   },
@@ -107,6 +111,7 @@ const LANG_CONFIG = {
     title: "후원자 명단",
     quote: "이 프로젝트를 지원해 주셔서 정말 감사합니다! 여러분의 모든 후원은 지속적인 유지보수와 개발의 원동력이 됩니다. ❤️",
     listTitle: "감사 명단",
+    listNote: "최근 1년 이내의 후원 기록만 표시됩니다",
     headers: ["수령 시간", "항목", "금액", "닉네임", "메시지"],
     footer: "마지막 업데이트:"
   }
@@ -363,6 +368,9 @@ function generateMd(data, langCode, translationMap) {
   let md = `# ${conf.title}\n\n`;
   md += `> ${conf.quote}\n\n`;
   md += `### 📜 ${conf.listTitle}\n\n`;
+  if (conf.listNote) {
+    md += `<sub>*${conf.listNote}*</sub>\n\n`;
+  }
   md += `| ${conf.headers.join(' | ')} |\n`;
   md += `| ${conf.headers.map(() => ':---').join(' | ')} |\n`;
 
@@ -443,7 +451,7 @@ function getCNYValue(row) {
 }
 
 async function main() {
-  const kofi_csv = path.join(base_dir, "docs", "Support_kofi.csv");
+  const kofi_csv = path.join(base_dir, ".cache", "Support_kofi.csv");
   let cnData = [];
   let kofiData = [];
 

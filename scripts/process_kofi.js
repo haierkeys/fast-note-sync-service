@@ -4,7 +4,7 @@
  * 脚本说明：
  * 该脚本通过 Ko-fi 的 API 自动下载所有交易历史记录的 CSV 数据，
  * 提取、清洗和格式化所需的核心字段（收款时间、收款项、金额、单位、留言、昵称），
- * 并最终按时间降序、金额降序的规则生成一个新的 CSV 文件 (docs/Support_kofi.csv)。
+ * 并最终按时间降序、金额降序的规则（仅保留滚动近 1 年内的数据）生成一个新的 CSV 文件 (.cache/Support_kofi.csv)。
  *
  * 运行前提：
  * 1. 登录 Ko-fi 网页端 (https://ko-fi.com/)
@@ -19,19 +19,21 @@
  *    示例：
  *    KOFI_COOKIE="ARRAffinity=xxxxxxxx; ASP.NET_SessionId=yyyyyyyy; .AspNet.ApplicationCookie=zzzzzzzz;"
  *
- * 使用方式：
- * node scripts/process_kofi.js
+ * 使用方式 / Usage:
+ * node scripts/process_kofi.js          # 默认模式：强制要求 KOFI_COOKIE，在线拉取并保存原始 CSV 至 .cache/kofi-csv/Support_kofi_Raw.csv
+ * node scripts/process_kofi.js --local  # 本地模式：跳过 Cookie 检查，直接读取 .cache/kofi-csv/Support_kofi_Raw.csv
  *
- * 本地备用方案：
- * 如果由于 Cloudflare 403 限制导致自动下载失败，您可以手动从 Ko-fi 页面下载交易记录 CSV 命名为 `Support_kofi_Raw.csv` 并放置到 `docs/` 目录下，脚本会自动检测并进行本地处理。
+ * 本地备用方案 / Local fallback:
+ * 如果由于 Cloudflare 403 限制导致自动下载失败，您可以手动从 Ko-fi 页面下载交易记录 CSV，
+ * 命名为 `Support_kofi_Raw.csv` 并放置到 `.cache/kofi-csv/` 目录下，再运行 `node scripts/process_kofi.js --local`。
  */
 const fs = require('fs');
 const path = require('path');
 const https = require('https');
 
 const ENV_FILE = path.join(__dirname, '..', '.env');
-const OUTPUT_FILE = path.join(__dirname, '..', 'docs', 'Support_kofi.csv');
-const RAW_FILE = path.join(__dirname, '..', 'docs', 'Support_kofi_Raw.csv');
+const OUTPUT_FILE = path.join(__dirname, '..', '.cache', 'Support_kofi.csv');
+const RAW_FILE = path.join(__dirname, '..', '.cache', 'kofi-csv', 'Support_kofi_Raw.csv');
 
 const KOFI_URL = "https://ko-fi.com/api/transactions/download-csv?selectedMonth=All&transactionType=all&purchaseSource=undefined&searchKey=";
 
@@ -153,6 +155,27 @@ function formatKofiDate(dateStr) {
     return dateStr;
 }
 
+/**
+ * Parse a "YYYY/MM/DD HH:mm:ss" (or hyphen-separated) timestamp as local Date.
+ * 解析 "YYYY/MM/DD HH:mm:ss"（兼容短横线分隔）时间字符串为本地 Date 对象，失败返回 null。
+ * @param {string} dateStr
+ * @returns {Date|null}
+ */
+function parseRecordDate(dateStr) {
+    if (!dateStr) return null;
+    const m = dateStr.trim().match(/^(\d{4})[/-](\d{1,2})[/-](\d{1,2})(?:\s+(\d{1,2}):(\d{1,2})(?::(\d{1,2}))?)?$/);
+    if (!m) return null;
+    const date = new Date(
+        Number(m[1]),
+        Number(m[2]) - 1,
+        Number(m[3]),
+        m[4] ? Number(m[4]) : 0,
+        m[5] ? Number(m[5]) : 0,
+        m[6] ? Number(m[6]) : 0
+    );
+    return isNaN(date.getTime()) ? null : date;
+}
+
 
 /**
  * 发起 HTTPS 请求获取 Ko-fi 历史订单的原始 CSV 数据
@@ -196,19 +219,26 @@ async function fetchKofiCsv(cookie) {
 }
 
 /**
- * 主执行流程
- * 1. 检测是否存在本地原始 CSV 文件 docs/Support_kofi_Raw.csv
- * 2. 如果存在本地文件，直接进行解析处理；否则，尝试通过 API 自动下载
- * 3. 动态识别表头索引，提取目标字段并进行数据清洗与标准化处理
+ * Main execution flow / 主执行流程
+ * 1. 默认模式强制要求配置 KOFI_COOKIE，通过 API 拉取并将原始 CSV 覆盖保存至 .cache/kofi-csv/Support_kofi_Raw.csv
+ *    Default mode requires KOFI_COOKIE, fetches via API, and saves raw CSV to .cache/kofi-csv/Support_kofi_Raw.csv.
+ * 2. 仅在传入 `--local` 时跳过 Cookie 检查，直接读取本地原始文件 .cache/kofi-csv/Support_kofi_Raw.csv
+ *    Only when `--local` is passed, skips cookie check and reads .cache/kofi-csv/Support_kofi_Raw.csv directly.
+ * 3. 动态识别表头索引，提取目标字段并进行数据清洗与标准化处理（仅保留滚动近 1 年内的数据）
  * 4. 排序数据：优先按时间降序（最新在前），时间相同时按赞助金额降序
- * 5. 将处理后的结果覆盖写入目标文件 docs/Support_kofi.csv
+ * 5. 将处理后的结果覆盖写入目标文件 .cache/Support_kofi.csv
  */
 async function main() {
     let csvData = '';
+    const useLocal = process.argv.includes('--local');
 
-    // 优先检测本地是否存在手动下载的原始数据文件，用于绕过 Cloudflare WAF 限制
-    if (fs.existsSync(RAW_FILE)) {
-        console.log(`Found local raw CSV file: ${RAW_FILE}. Processing locally...`);
+    if (useLocal) {
+        if (!fs.existsSync(RAW_FILE)) {
+            console.error(`Error: Local raw CSV file not found: ${RAW_FILE}`);
+            console.error(`请先将手动下载的原始 CSV 放到: ${RAW_FILE}，或去掉 --local 并配置 KOFI_COOKIE。`);
+            process.exit(1);
+        }
+        console.log(`Using local raw CSV file: ${RAW_FILE}...`);
         try {
             csvData = fs.readFileSync(RAW_FILE, 'utf8');
         } catch (err) {
@@ -218,9 +248,9 @@ async function main() {
     } else {
         const cookie = await getKofiCookie();
         if (!cookie) {
-            console.error("Error: Ko-fi cookie not found.");
-            console.error(`Please provide the cookie by setting the KOFI_COOKIE environment variable or adding it to: ${ENV_FILE}`);
-            console.error(`Alternatively, you can manually download the CSV and save it as: ${RAW_FILE}`);
+            console.error("Error: KOFI_COOKIE is required. / 错误：必须配置 KOFI_COOKIE。");
+            console.error(`Please provide KOFI_COOKIE via environment variable or add it to: ${ENV_FILE}`);
+            console.error(`如确实需要使用本地原始 CSV，请将其保存为 ${RAW_FILE} 后显式运行: node scripts/process_kofi.js --local`);
             process.exit(1);
         }
 
@@ -237,11 +267,16 @@ async function main() {
             console.error("\n🛠️ 本地备用解决方案 (推荐):");
             console.error(`1. 登录 Ko-fi，在浏览器中点击下载交易 CSV 文件`);
             console.error(`2. 将下载好的 CSV 文件重命名为: Support_kofi_Raw.csv`);
-            console.error(`3. 移动或保存至 docs 目录下，路径为: ${RAW_FILE}`);
-            console.error(`4. 再次执行脚本，脚本将自动检测并读取该本地文件进行转换处理。`);
+            console.error(`3. 移动或保存至 .cache/kofi-csv 目录下，路径为: ${RAW_FILE}`);
+            console.error(`4. 显式执行: node scripts/process_kofi.js --local`);
             console.error("==========================================================================\n");
             process.exit(1);
         }
+
+        // Save raw CSV to .cache/kofi-csv/Support_kofi_Raw.csv / 保存原始 CSV 到 .cache/kofi-csv/Support_kofi_Raw.csv
+        fs.mkdirSync(path.dirname(RAW_FILE), { recursive: true });
+        fs.writeFileSync(RAW_FILE, csvData, 'utf8');
+        console.log(`Saved raw CSV to ${RAW_FILE}`);
     }
 
     try {
@@ -265,6 +300,10 @@ async function main() {
 
         // Process data
         const dataRows = [];
+        // Rolling 1-year cutoff from current time / 以当前时间往前推 1 个自然年作为滚动截止时间
+        const oneYearAgo = new Date();
+        oneYearAgo.setFullYear(oneYearAgo.getFullYear() - 1);
+        let skippedOldCount = 0;
 
         for (let i = 1; i < lines.length; i++) {
             const fields = parseCsvLine(lines[i]);
@@ -281,6 +320,14 @@ async function main() {
             // Format amount
             const amountValue = parseFloat(amountStr.replace(/[^\d.-]/g, '')) || 0;
             if (amountValue <= 0) continue; // Skip 0 amounts if any
+
+            // Filter out records older than 1 year (rolling window)
+            // 过滤超过 1 年（滚动窗口）的历史记录
+            const recordDate = parseRecordDate(time);
+            if (!recordDate || recordDate < oneYearAgo) {
+                skippedOldCount++;
+                continue;
+            }
 
             // Standardize item types to some extent if needed, or leave as is
             if (!item) item = 'Coffee';
@@ -322,8 +369,10 @@ async function main() {
             result.push(rowStr);
         });
 
+        // Ensure output directory exists before writing / 写入前确保输出目录存在
+        fs.mkdirSync(path.dirname(OUTPUT_FILE), { recursive: true });
         fs.writeFileSync(OUTPUT_FILE, result.join('\n') + '\n', 'utf8');
-        console.log(`Successfully processed ${dataRows.length} transactions.`);
+        console.log(`Successfully processed ${dataRows.length} transactions (skipped ${skippedOldCount} older than 1 year).`);
         console.log(`Saved to ${OUTPUT_FILE}`);
 
     } catch (err) {
