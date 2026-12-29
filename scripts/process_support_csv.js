@@ -2,27 +2,43 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 
+const cacheDir = path.join(__dirname, '..', '.cache', 'qq-docs-csv');
 const downloadsDir = path.join(os.homedir(), 'Downloads');
 const outputFile = path.join(__dirname, '..', 'docs', 'Support.csv');
 
+/**
+ * Find the latest matching source CSV across project .cache/qq-docs-csv/ and ~/Downloads.
+ * 同时扫描项目根目录 .cache/qq-docs-csv/ 与 ~/Downloads，按修改时间返回最新的匹配 CSV 文件。
+ * - .cache/qq-docs-csv/: supports "YYYY-MM-DD_HH-mm.csv" / "YYYY-MM-DD.csv" and original names.
+ * - ~/Downloads/: keeps strict "/打赏.*链接小票单记录.*\.csv$/" matching to avoid unrelated CSVs.
+ * @returns {string|null}
+ */
 function findLatestSourceFile() {
-    if (!fs.existsSync(downloadsDir)) {
-        return null;
+    const legacyPattern = /打赏.*链接小票单记录.*\.csv$/;
+    const datePattern = /^\d{4}-\d{2}-\d{2}(?:_\d{2}-\d{2})?\.csv$/;
+    const searchTargets = [
+        { dir: cacheDir, match: (name) => datePattern.test(name) || legacyPattern.test(name) },
+        { dir: downloadsDir, match: (name) => legacyPattern.test(name) }
+    ];
+    const matchedFiles = [];
+
+    for (const { dir, match } of searchTargets) {
+        if (!fs.existsSync(dir)) {
+            continue;
+        }
+        const files = fs.readdirSync(dir);
+        for (const f of files) {
+            if (match(f)) {
+                const filePath = path.join(dir, f);
+                matchedFiles.push({
+                    path: filePath,
+                    mtime: fs.statSync(filePath).mtime
+                });
+            }
+        }
     }
-    const files = fs.readdirSync(downloadsDir);
-    const pattern = /打赏.*链接小票单记录.*\.csv$/;
 
-    const matchedFiles = files
-        .filter(f => pattern.test(f))
-        .map(f => {
-            const filePath = path.join(downloadsDir, f);
-            return {
-                path: filePath,
-                mtime: fs.statSync(filePath).mtime
-            };
-        })
-        .sort((a, b) => b.mtime - a.mtime);
-
+    matchedFiles.sort((a, b) => b.mtime - a.mtime);
     return matchedFiles.length > 0 ? matchedFiles[0].path : null;
 }
 
@@ -30,7 +46,7 @@ function processCsv() {
     const inputFile = findLatestSourceFile();
 
     if (!inputFile) {
-        console.error(`No matching source file found in ${downloadsDir} (Keyword: "打赏" & "链接小票单记录")`);
+        console.error(`No matching source file found in ${cacheDir} or ${downloadsDir} (Keyword: "打赏" & "链接小票单记录")`);
         process.exit(1);
     }
 
