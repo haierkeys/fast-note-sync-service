@@ -144,3 +144,21 @@ func TestSyncLogService_Log_DropsWhenChannelFull(t *testing.T) {
 		t.Fatal("Log() blocked instead of dropping entries once the channel was full")
 	}
 }
+
+func TestSyncLogService_List_ForwardsVaultAndKeyword(t *testing.T) {
+	repo := new(domainmocks.MockSyncLogRepository)
+	repo.On("ListByVault", mock.Anything, int64(7), int64(42), "note", "modify", "Laptop", 2, 10).
+		Return([]*domain.SyncLog{
+			{ID: 1, UID: 7, VaultID: 42, Type: domain.SyncLogTypeNote, Action: domain.SyncLogActionModify, Path: "notes/a.md", ClientName: "Laptop", Status: 1},
+		}, int64(1), nil)
+
+	s := &syncLogService{repo: repo, logger: zap.NewNop()}
+	items, total, err := s.List(context.Background(), 7, 42, "note", "modify", "Laptop", 2, 10)
+	assert.NoError(t, err)
+	assert.Equal(t, int64(1), total)
+	if assert.Len(t, items, 1) {
+		assert.Equal(t, int64(42), items[0].VaultID)
+		assert.Equal(t, "Laptop", items[0].ClientName)
+	}
+	repo.AssertExpectations(t)
+}
