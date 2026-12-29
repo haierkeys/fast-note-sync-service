@@ -8,6 +8,14 @@
     "name": "ZhRichard"
   },
   {
+    "time": "2026/07/30 12:27:00",
+    "item": "Ko-fi 支持",
+    "amount": "20.00",
+    "unit": "USD",
+    "message": "优秀的软件！功能强大，易于自托管和配置！谢谢！",
+    "name": "Supporter"
+  },
+  {
     "time": "2026/06/29 12:05:55",
     "item": "自定义金额",
     "amount": "136.06",
@@ -54,6 +62,22 @@
     "unit": "¥",
     "message": "你的插件成功让我从 Evernote 迁移到了 Obsidian，加油！add oil !",
     "name": "CTWSM"
+  },
+  {
+    "time": "2026/09/02 01:38:00",
+    "item": "Ko-fi 支持",
+    "amount": "15.00",
+    "unit": "USD",
+    "message": "持续使用半年以上，非常稳定且仍在更新！决定支持！",
+    "name": "aishushu"
+  },
+  {
+    "time": "2026/07/24 13:22:00",
+    "item": "Ko-fi 支持",
+    "amount": "15.00",
+    "unit": "USD",
+    "message": "感谢创建这个项目！",
+    "name": "m64"
   },
   {
     "time": "2026/10/15 14:01:33",
@@ -230,6 +254,38 @@
     "unit": "¥",
     "message": "能力有限，不成敬意",
     "name": "wutay"
+  },
+  {
+    "time": "2026/12/26 12:12:00",
+    "item": "Ko-fi 支持",
+    "amount": "10.00",
+    "unit": "USD",
+    "message": "如此出色的应用，以我想象不到的方式统一了我的设置。请收下这份小小的谢意。",
+    "name": "Supporter"
+  },
+  {
+    "time": "2026/08/22 16:20:00",
+    "item": "Ko-fi 支持",
+    "amount": "10.00",
+    "unit": "USD",
+    "message": "继续保持良好的工作",
+    "name": "jjlove"
+  },
+  {
+    "time": "2026/08/18 17:24:00",
+    "item": "Ko-fi 支持",
+    "amount": "10.00",
+    "unit": "USD",
+    "message": "同步的最佳选择！从三年的同步工具迁移过来……效果惊人！谢谢",
+    "name": "vit.golovin"
+  },
+  {
+    "time": "2026/06/13 09:18:00",
+    "item": "Ko-fi 支持",
+    "amount": "10.00",
+    "unit": "USD",
+    "message": "已将我的整个库迁移到以 FNS 作为同步层的自托管环境。REST API 非常出色——简洁、快速、文档完善。继续保持！",
+    "name": "michamue"
   },
   {
     "time": "2026/06/17 19:15:11",
@@ -568,11 +624,43 @@
     "name": "snklvm"
   },
   {
+    "time": "2026/09/29 10:42:00",
+    "item": "Ko-fi 支持",
+    "amount": "5.00",
+    "unit": "USD",
+    "message": "这感觉像是企业级应用，我真的印象深刻！从各种工具和插件迁移到 FNS 后，终于感觉这是一款真正优秀的软件，功能比原版更多！:D",
+    "name": "Timoms"
+  },
+  {
+    "time": "2026/09/20 02:10:00",
+    "item": "Ko-fi 支持",
+    "amount": "5.00",
+    "unit": "USD",
+    "message": "感谢快速同步",
+    "name": "Bahadir"
+  },
+  {
+    "time": "2026/07/16 14:14:00",
+    "item": "Ko-fi 支持",
+    "amount": "5.00",
+    "unit": "USD",
+    "message": "感谢开发者愿意在 Telegram 上回答问题，这款软件真的打开了新世界的大门。虽然我是群晖新手，与开发者无关，但作者这么晚还愿意回答无关的群晖问题，只能推荐了。爱开发者",
+    "name": "Ken"
+  },
+  {
+    "time": "2026/06/10 16:21:00",
+    "item": "Ko-fi 支持",
+    "amount": "5.00",
+    "unit": "USD",
+    "message": "太棒了，爱开发者",
+    "name": "椰汁🍕"
+  },
+  {
     "time": "2026/04/13 05:52:00",
     "item": "Ko-fi 支持",
     "amount": "5.00",
     "unit": "USD",
-    "message": "干得好！",
+    "message": "做得好！",
     "name": "joehwang"
   },
   {

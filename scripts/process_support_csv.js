@@ -68,12 +68,14 @@ function processCsv() {
         }
     });
 
-    // 排序逻辑：金额由大到小；金额一致则时间新在前（降序）
+    // Sort by time descending (newest first); tie-break by amount descending
+    // 排序逻辑：时间由新到旧（降序）；时间一致则金额由大到小（降序）
     dataRows.sort((a, b) => {
-        if (b.amountVal !== a.amountVal) {
-            return b.amountVal - a.amountVal;
+        const timeDiff = b.time.localeCompare(a.time);
+        if (timeDiff !== 0) {
+            return timeDiff;
         }
-        return b.time.localeCompare(a.time);
+        return b.amountVal - a.amountVal;
     });
 
     // 构建输出内容

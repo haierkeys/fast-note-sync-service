@@ -4,7 +4,7 @@
  * 脚本说明：
  * 该脚本通过 Ko-fi 的 API 自动下载所有交易历史记录的 CSV 数据，
  * 提取、清洗和格式化所需的核心字段（收款时间、收款项、金额、单位、留言、昵称），
- * 并最终按金额降序、时间降序的规则生成一个新的 CSV 文件 (docs/Support_kofi.csv)。
+ * 并最终按时间降序、金额降序的规则生成一个新的 CSV 文件 (docs/Support_kofi.csv)。
  *
  * 运行前提：
  * 1. 登录 Ko-fi 网页端 (https://ko-fi.com/)
@@ -200,7 +200,7 @@ async function fetchKofiCsv(cookie) {
  * 1. 检测是否存在本地原始 CSV 文件 docs/Support_kofi_Raw.csv
  * 2. 如果存在本地文件，直接进行解析处理；否则，尝试通过 API 自动下载
  * 3. 动态识别表头索引，提取目标字段并进行数据清洗与标准化处理
- * 4. 排序数据：优先按赞助金额降序，金额相同时按时间降序
+ * 4. 排序数据：优先按时间降序（最新在前），时间相同时按赞助金额降序
  * 5. 将处理后的结果覆盖写入目标文件 docs/Support_kofi.csv
  */
 async function main() {
@@ -296,12 +296,14 @@ async function main() {
             });
         }
 
-        // Sort: Amount descending, then Date descending
+        // Sort by time descending (newest first); tie-break by amount descending
+        // 排序逻辑：时间由新到旧（降序）；时间一致则金额由大到小（降序）
         dataRows.sort((a, b) => {
-            if (b.amountVal !== a.amountVal) {
-                return b.amountVal - a.amountVal;
+            const timeDiff = b.time.localeCompare(a.time);
+            if (timeDiff !== 0) {
+                return timeDiff;
             }
-            return b.time.localeCompare(a.time);
+            return b.amountVal - a.amountVal;
         });
 
         // Output format: 收款时间,收款项,金额,单位,留言,昵称
