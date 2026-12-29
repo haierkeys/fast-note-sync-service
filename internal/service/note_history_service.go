@@ -310,6 +310,58 @@ func (s *noteHistoryService) Migrate(ctx context.Context, oldNoteID, newNoteID i
 	return s.historyRepo.Migrate(ctx, oldNoteID, newNoteID, uid)
 }
 
+// restoreHistoryContent applies a history version's patch to its before-modification
+// snapshot and returns the after-modification content. It only succeeds when the
+// snapshot and patch are valid UTF-8, the patch parses, and every patch chunk applies.
+// A legitimate empty result (the version deleted all content via a real delete patch)
+// is allowed; an empty snapshot with no patch is treated as lost data and rejected,
+// so it cannot wipe out the note's current content.
+// restoreHistoryContent 将历史版本补丁应用到修改前的快照，返回修改后的正文。
+// 仅当快照与补丁都是合法 UTF-8、补丁可解析且每个分块都应用成功时才成功。
+// 合法清空（该版本通过真实删除补丁删掉了全部正文）允许；空快照且无补丁视为丢失数据拒绝，
+// 不能借此清空笔记当前内容。
+func restoreHistoryContent(content, patch string) (string, bool) {
+	if !utf8.ValidString(content) || !utf8.ValidString(patch) {
+		return "", false
+	}
+	if patch == "" {
+		// 无补丁时只有快照本身是可恢复内容；空快照+无补丁没有删除证据，拒绝。
+		// With no patch, only a non-empty snapshot is restorable; an empty snapshot
+		// with no patch carries no deletion evidence, so it is rejected.
+		if content == "" {
+			return "", false
+		}
+		return content, true
+	}
+	// 损坏的历史数据可能触发补丁库异常。恢复后返回失败，拒绝写回。
+	// Corrupted history data may trigger a panic in the patch library; recover and fail.
+	defer func() { _ = recover() }()
+	dmp := diffmatchpatch.New()
+	patches, err := dmp.PatchFromText(patch)
+	if err != nil || len(patches) == 0 {
+		return "", false
+	}
+	restored, applied := dmp.PatchApply(patches, content)
+	for _, ok := range applied {
+		if !ok {
+			return "", false
+		}
+	}
+	if len(applied) == 0 || !utf8.ValidString(restored) {
+		return "", false
+	}
+	// PatchApply 允许模糊匹配，截断的替换补丁也可能“成功”删光正文。
+	// 只有补丁确实删除了完整快照，才允许把空正文写回当前笔记。
+	if restored == "" {
+		if content == "" || len(patches) != 1 || patches[0].Length2 != 0 {
+			return "", false
+		}
+		deletion := dmp.PatchMake(content, "")
+		return "", dmp.PatchToText(patches) == dmp.PatchToText(deletion)
+	}
+	return restored, true
+}
+
 // RestoreFromHistory restores note content from a history version
 // Restores to the content after the modification of this history version
 // RestoreFromHistory 从历史版本恢复笔记内容
@@ -343,28 +395,14 @@ func (s *noteHistoryService) RestoreFromHistory(ctx context.Context, uid int64, 
 	// history.Content 是该版本修改前的快照（即上一版本的内容）
 	// history.DiffPatch 是从修改前到修改后的差异补丁
 	// 应用补丁得到该版本修改后的完整内容
-	dmp := diffmatchpatch.New()
-
-	// Add recover protection
-	var restoredContent string
-	func() {
-		defer func() {
-			if r := recover(); r != nil {
-				s.logger.Error("Panic recovered in RestoreFromHistory during patch application",
-					zap.Any("panic", r),
-					zap.Int64("historyID", historyID))
-			}
-		}()
-
-		historyContent := s.ensureValidUTF8(history.Content)
-		diffPatch := s.ensureValidUTF8(history.DiffPatch)
-
-		parsedPatches, _ := dmp.PatchFromText(diffPatch)
-		restoredContent, _ = dmp.PatchApply(parsedPatches, historyContent)
-	}()
-
-	if restoredContent == "" {
-		return nil, code.ErrorHistoryNotFound.WithDetails("failed to restore content from history due to internal error")
+	// 补丁解析或应用失败、只应用了一部分时拒绝恢复，不写回笔记；合法空正文允许。
+	// Reject restore when the patch fails to parse or applies only partially, without writing
+	// back to the note; a legitimate empty result is allowed.
+	restoredContent, ok := restoreHistoryContent(history.Content, history.DiffPatch)
+	if !ok {
+		s.logger.Warn("Failed to apply note history patch",
+			zap.Int64("historyID", historyID))
+		return nil, code.ErrorHistoryNotFound.WithDetails("failed to apply note history patch")
 	}
 
 	// 4. Calculate hash of restored content
