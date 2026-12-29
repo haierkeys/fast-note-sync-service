@@ -118,16 +118,17 @@ func registerAPIRoutes(r *gin.Engine, appContainer *app.App, wss *pkgapp.Websock
 			// 版本源延迟探测（需认证：会触发真实的外部网络请求）
 			auth.GET("/version/probe", versionHandler.ProbeSources)
 
-			auth.GET("/user/info", userHandler.UserInfo)
-			auth.POST("/oauth/stytch/authorize/start", stytchOAuthHandler.AuthorizeStart)
-			auth.POST("/oauth/stytch/authorize/submit", stytchOAuthHandler.AuthorizeSubmit)
-
 			// Plugin-side restricted token management routes
 			// 插件侧受限令牌管理接口
 			auth.GET("/plugin/tokens", pluginTokens.List)
 			auth.PUT("/plugin/token/:id", pluginTokens.Update)
 			auth.DELETE("/plugin/token/:id", pluginTokens.Revoke)
 			auth.GET("/plugin/token/:id/logs", pluginTokens.ListLogs)
+
+			auth.GET("/user/info", userHandler.UserInfo)
+			auth.POST("/oauth/stytch/authorize/start", stytchOAuthHandler.AuthorizeStart)
+			auth.POST("/oauth/stytch/authorize/submit", stytchOAuthHandler.AuthorizeSubmit)
+
 			auth.GET("/note", noteHandler.Get)
 			auth.POST("/note", noteHandler.CreateOrUpdate)
 			auth.DELETE("/note", noteHandler.Delete)
