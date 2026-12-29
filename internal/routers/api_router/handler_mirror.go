@@ -15,6 +15,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/haierkeys/fast-note-sync-service/internal/domain"
 	"github.com/haierkeys/fast-note-sync-service/internal/dto"
+	"github.com/haierkeys/fast-note-sync-service/internal/routers/websocket_router"
 	"github.com/haierkeys/fast-note-sync-service/internal/service"
 	pkgapp "github.com/haierkeys/fast-note-sync-service/pkg/app"
 	"github.com/haierkeys/fast-note-sync-service/pkg/code"
@@ -249,7 +250,7 @@ func (h *Handler) mirrorCommit(c *gin.Context, uid int64, vault, kind string, m 
 	put := &dto.NoteModifyOrCreateRequest{Vault: vault, Path: m.Path, PathHash: hash, ClientOpID: m.OperationID, BaseHash: m.Base, Ctime: m.Mtime, Mtime: m.Mtime}
 	del := &dto.StructureCommitRequest{Vault: vault, Path: m.Path, ClientOpID: m.OperationID, BaseHash: m.Base}
 	permission := "note_r"
-	var action string
+	var action websocket_router.WebSocketSendAction
 	var change any
 	if kind == "note" {
 		svc := h.App.GetNoteService(h.getClientInfo(c))
@@ -262,7 +263,7 @@ func (h *Handler) mirrorCommit(c *gin.Context, uid int64, vault, kind string, m 
 			if err != nil || replay {
 				return err
 			}
-			action = "NoteSyncDelete"
+			action = websocket_router.NoteSyncDelete
 			change = dto.NoteSyncDeleteMessage{Path: m.Path, PathHash: hash, Ctime: n.Ctime, Mtime: n.Mtime, Size: n.Size, UpdatedTimestamp: n.UpdatedTimestamp}
 		} else {
 			s, ok := svc.(service.NoteCommitService)
@@ -275,7 +276,7 @@ func (h *Handler) mirrorCommit(c *gin.Context, uid int64, vault, kind string, m 
 			if err != nil || replay {
 				return err
 			}
-			action = "NoteSyncModify"
+			action = websocket_router.NoteSyncModify
 			change = dto.NoteSyncModifyMessage{Path: m.Path, PathHash: hash, Ctime: n.Ctime, Mtime: n.Mtime, Content: put.Content, ContentHash: put.ContentHash, UpdatedTimestamp: n.UpdatedTimestamp, Revision: n.CommitRevision}
 		}
 	} else {
@@ -299,10 +300,10 @@ func (h *Handler) mirrorCommit(c *gin.Context, uid int64, vault, kind string, m 
 				return err
 			}
 			if kind == "folder" {
-				action = "FolderSyncDelete"
+				action = websocket_router.FolderSyncDelete
 				change = dto.FolderSyncDeleteMessage{Path: m.Path, PathHash: hash, Ctime: n.Ctime, Mtime: n.Mtime, UpdatedTimestamp: n.LastTime}
 			} else {
-				action = "FileSyncDelete"
+				action = websocket_router.FileSyncDelete
 				change = dto.FileSyncDeleteMessage{Path: m.Path, PathHash: hash, Ctime: n.Ctime, Mtime: n.Mtime, Size: n.Size, UpdatedTimestamp: n.LastTime}
 			}
 		} else {
@@ -334,14 +335,14 @@ func (h *Handler) mirrorCommit(c *gin.Context, uid int64, vault, kind string, m 
 				return err
 			}
 			if kind == "folder" {
-				action = "FolderSyncModify"
+				action = websocket_router.FolderSyncModify
 				change = dto.FolderSyncModifyMessage{Path: m.Path, PathHash: hash, Ctime: m.Mtime, Mtime: m.Mtime, UpdatedTimestamp: n.LastTime, Revision: n.Revision}
 			} else {
-				action = "FileSyncModify"
+				action = websocket_router.FileSyncUpdate
 				change = dto.FileSyncModifyMessage{Path: m.Path, PathHash: hash, Ctime: m.Mtime, Mtime: m.Mtime, Size: int64(len(m.Content)), ContentHash: put.ContentHash, UpdatedTimestamp: n.LastTime, Revision: n.Revision}
 			}
 		}
 	}
-	h.WSS.PublishMirrorCommit(uid, vault, permission, action, change)
+	h.WSS.PublishMirrorCommit(uid, vault, permission, string(action), change)
 	return nil
 }

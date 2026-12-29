@@ -3,26 +3,99 @@ package api_router
 import (
 	"context"
 	"encoding/json"
+	"net/http/httptest"
 	"net/url"
 	"os"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/gin-gonic/gin"
 	"github.com/haierkeys/fast-note-sync-service/internal/app"
 	"github.com/haierkeys/fast-note-sync-service/internal/config"
 	"github.com/haierkeys/fast-note-sync-service/internal/dao"
+	"github.com/haierkeys/fast-note-sync-service/internal/dto"
 	"github.com/haierkeys/fast-note-sync-service/internal/model"
 	"github.com/haierkeys/fast-note-sync-service/internal/service"
 	"github.com/haierkeys/fast-note-sync-service/internal/service/mocks"
 	pkgapp "github.com/haierkeys/fast-note-sync-service/pkg/app"
 	"github.com/haierkeys/fast-note-sync-service/pkg/code"
 	"github.com/haierkeys/fast-note-sync-service/pkg/util"
+	"github.com/lxzan/gws"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/zap"
 	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
 )
+
+type mirrorPeer struct {
+	gws.BuiltinEventHandler
+	messages chan string
+}
+
+func (p *mirrorPeer) OnMessage(_ *gws.Conn, msg *gws.Message) {
+	defer msg.Close()
+	p.messages <- msg.Data.String()
+}
+
+// Capture the wire action and payload delivered to a second device.
+func connectMirrorFileReader(t *testing.T, wss *pkgapp.WebsocketServer) *mirrorPeer {
+	t.Helper()
+	ready := make(chan struct{})
+	wss.UseWithoutAuth("MirrorFixture", func(c *pkgapp.WebsocketClient, _ *pkgapp.WebSocketMessage) {
+		user := &pkgapp.UserEntity{UID: 1}
+		user.ID = "1"
+		c.User = user
+		c.SetScope("f:file_r")
+		c.SetVaults("v")
+		wss.AddUserClient(c)
+		close(ready)
+	})
+	router := gin.New()
+	router.GET("/sync", wss.Run())
+	srv := httptest.NewServer(router)
+	t.Cleanup(srv.Close)
+	peer := &mirrorPeer{messages: make(chan string, 8)}
+	conn, _, err := gws.NewClient(peer, &gws.ClientOption{Addr: "ws" + strings.TrimPrefix(srv.URL, "http") + "/sync"})
+	require.NoError(t, err)
+	go conn.ReadLoop()
+	t.Cleanup(func() {
+		_ = conn.WriteClose(1000, nil)
+		wss.WaitAllClosed(time.Second)
+	})
+	require.NoError(t, conn.WriteMessage(gws.OpcodeText, []byte("MirrorFixture|{}")))
+	select {
+	case <-ready:
+		return peer
+	case <-time.After(3 * time.Second):
+		t.Fatal("mirror reader did not connect")
+		return nil
+	}
+}
+
+func (peer *mirrorPeer) assertFileUpdate(t *testing.T, p mirrorChange, revision string) {
+	t.Helper()
+
+	select {
+	case msg := <-peer.messages:
+		action, body, ok := strings.Cut(msg, "|")
+		require.True(t, ok)
+		require.Equal(t, "FileSyncUpdate", action)
+		var response struct {
+			Vault string
+			Data  dto.FileSyncModifyMessage
+		}
+		require.NoError(t, json.Unmarshal([]byte(body), &response))
+		require.Equal(t, "v", response.Vault)
+		require.Equal(t, p.Path, response.Data.Path)
+		require.Equal(t, util.EncodeHash32Bytes(p.Content), response.Data.ContentHash)
+		require.Equal(t, int64(len(p.Content)), response.Data.Size)
+		require.Equal(t, revision, response.Data.Revision)
+	case <-time.After(3 * time.Second):
+		t.Fatal("missing mirror file update")
+	}
+}
 
 func TestMirrorReview(t *testing.T) {
 	t.Chdir(t.TempDir())
@@ -52,7 +125,7 @@ func TestMirrorReview(t *testing.T) {
 	t.Setenv("FNS_SYNC_JOURNAL_DIR", t.TempDir())
 
 	a.Dao = d
-	wss := pkgapp.NewWebsocketServer(pkgapp.WSConfig{}, a)
+	wss := pkgapp.NewWebsocketServer(pkgapp.WSConfig{PingWait: 60}, a)
 	wss.SetSyncOutbox(d)
 	h := NewHandlerWithWSS(a, wss)
 	request := func(kind, query string, m *mirrorChange, success bool) []mirrorEntry {
@@ -91,6 +164,10 @@ func TestMirrorReview(t *testing.T) {
 		{"folder", "docs", []byte{}}, {"note", "a.md", []byte("中文👋")}, {"file", "b.bin", []byte{255, 0, 1}},
 	} {
 		t.Run(tc.kind, func(t *testing.T) {
+			var peer *mirrorPeer
+			if tc.kind == "file" {
+				peer = connectMirrorFileReader(t, wss)
+			}
 			check := "&check=1&path=" + tc.path + "&revision="
 			request(tc.kind, check+"absent", nil, true)
 			p := mirrorChange{Path: tc.path, Op: "put", Base: "absent", OperationID: "create-" + tc.kind, Mtime: 1700000000000, Content: tc.body}
@@ -100,6 +177,9 @@ func TestMirrorReview(t *testing.T) {
 			rows := request(tc.kind, "", nil, true)
 			require.Len(t, rows, 1)
 			first := rows[0].Revision
+			if peer != nil {
+				peer.assertFileUpdate(t, p, first)
+			}
 			require.True(t, strings.HasPrefix(first, "sha256:"))
 			if tc.kind != "folder" {
 				got := request(tc.kind, "&path="+tc.path+"&revision="+url.QueryEscape(first), nil, true)
@@ -111,6 +191,9 @@ func TestMirrorReview(t *testing.T) {
 			}
 			live := request(tc.kind, "", nil, true)
 			require.Len(t, live, 1)
+			if peer != nil {
+				peer.assertFileUpdate(t, p, live[0].Revision)
+			}
 			del := mirrorChange{Op: "delete", Path: tc.path, OperationID: "del-" + tc.kind, Base: live[0].Revision}
 			request(tc.kind, "", &del, true)
 			deleted := request(tc.kind, "", nil, true)
