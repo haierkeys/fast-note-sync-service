@@ -591,9 +591,12 @@ func (s *backupService) handleBackupSync(ctx context.Context, config *domain.Bac
 
 	shouldRun := false
 	switch config.Type {
-	case "full":
+	case "full", "incremental":
+		// Incremental runs query changes since prevRunTime themselves. The pending flag only
+		// covers changes since the last poll, so it cannot tell whether there is work to do.
+		// 增量备份会自行查询 prevRunTime 之后的变更；pending 标记只反映上次轮询以来的变更，不能用于判断是否跳过。
 		shouldRun = true
-	case "incremental", "sync":
+	case "sync":
 		// Exception: If it's the first run (prevRunTime is zero), we must execute to create a base backup.
 		if isPending || prevRunTime.IsZero() {
 			shouldRun = true
