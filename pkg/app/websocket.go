@@ -426,6 +426,19 @@ func (c *WebsocketClient) LastActivityAt() int64 {
 	return c.lastActivityAt.Load()
 }
 
+// IsClosed reports whether the connection has finished.
+func (c *WebsocketClient) IsClosed() bool {
+	if c == nil || c.done == nil {
+		return false
+	}
+	select {
+	case <-c.done:
+		return true
+	default:
+		return false
+	}
+}
+
 func (c *WebsocketClient) closeDone() {
 	c.closeOnce.Do(func() {
 		if c.done != nil {

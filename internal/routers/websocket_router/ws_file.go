@@ -46,6 +46,7 @@ func NewFileWSHandler(a *app.App) *FileWSHandler {
 
 type FileUploadBinaryChunkSession struct {
 	commit          *dto.NoteModifyOrCreateRequest
+	owner           *pkgapp.WebsocketClient
 	confirmedPrefix int64
 	ID              string              // Session ID // 会话 ID
 	Vault           string              // Vault Name // 仓库名称
@@ -82,6 +83,7 @@ func (s *FileUploadBinaryChunkSession) Cleanup() {
 		s.CancelFunc()
 		s.CancelFunc = nil
 	}
+	s.owner = nil
 
 	if s.FileHandle != nil {
 		if err := s.FileHandle.Close(); err != nil {
@@ -1551,17 +1553,22 @@ func (h *FileWSHandler) handleFileUploadSessionCreate(c *pkgapp.WebsocketClient,
 				a, b := *cmd, *session.commit
 				a.Context, b.Context = "", ""
 				sameCommand = a == b
+				ownerClosed := session.owner != nil && session.owner.IsClosed()
 				if !session.isCompleted && (!sameCommand || session.completing) {
-					session.mu.Unlock()
 					if !sameCommand && a.ClientOpID == b.ClientOpID {
+						session.mu.Unlock()
 						return nil, domain.ErrOperationReused
 					}
-					return nil, code.ErrorFileUploadCheckFailed.WithDetails("UPLOAD_IN_PROGRESS")
+					if !ownerClosed || session.completing {
+						session.mu.Unlock()
+						return nil, code.ErrorFileUploadCheckFailed.WithDetails("UPLOAD_IN_PROGRESS")
+					}
 				}
 			}
 			canReuse := sameCommand && !session.isCompleted && !session.completing &&
 				session.ContentHash == contentHash && session.Vault == vault && session.Size == size
 			if canReuse {
+				session.owner = c
 				session.Context = context
 				session.ClientOpID = clientOpID
 				sessID := session.ID
@@ -1627,6 +1634,7 @@ func (h *FileWSHandler) handleFileUploadSessionCreate(c *pkgapp.WebsocketClient,
 	// Initialize chunk upload session
 	session := &FileUploadBinaryChunkSession{
 		commit:         cmd,
+		owner:          c,
 		ID:             sessionID,
 		Vault:          vault,
 		Path:           path,
