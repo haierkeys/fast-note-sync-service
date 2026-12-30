@@ -38,7 +38,8 @@ import (
 // 使用 App Container 注入依赖
 type AdminControlHandler struct {
 	*Handler
-	wss *pkgapp.WebsocketServer
+	wss           *pkgapp.WebsocketServer
+	upgradeClient *http.Client
 }
 
 // NewAdminControlHandler creates AdminControlHandler instance
@@ -47,6 +48,11 @@ func NewAdminControlHandler(a *app.App, wss *pkgapp.WebsocketServer) *AdminContr
 	return &AdminControlHandler{
 		Handler: NewHandler(a),
 		wss:     wss,
+		upgradeClient: &http.Client{Transport: &http.Transport{
+			TLSHandshakeTimeout:   30 * time.Second,
+			ResponseHeaderTimeout: 60 * time.Second,
+			IdleConnTimeout:       90 * time.Second,
+		}},
 	}
 }
 
@@ -1114,6 +1120,51 @@ func (h *AdminControlHandler) GetSystemInfo(c *gin.Context) {
 	response.ToResponse(code.Success.WithData(data))
 }
 
+func (h *AdminControlHandler) allowUpgrade(c *gin.Context) bool {
+	c.Header("Cache-Control", "no-store")
+	uid := pkgapp.GetUID(c)
+	admin := h.App.Config().User.AdminUID
+	if uid == 0 || (admin != 0 && uid != int64(admin)) {
+		pkgapp.NewResponse(c).ToResponse(code.ErrorUserIsNotAdmin)
+		return false
+	}
+	return true
+}
+
+// UpgradeStatus returns a consistent snapshot to all authorized clients.
+// @Summary Get server upgrade progress
+// @Tags System
+// @Produce json
+// @Security UserAuthToken
+// @Success 200 {object} pkgapp.Res{data=app.UpgradeProgress}
+// @Router /api/admin/upgrade/status [get]
+func (h *AdminControlHandler) UpgradeStatus(c *gin.Context) {
+	if h.allowUpgrade(c) {
+		pkgapp.NewResponse(c).ToResponse(code.Success.WithData(h.App.Upgrades.Snapshot()))
+	}
+}
+
+// CancelUpgrade stops only the requested job, never a subsequent one.
+// @Summary Cancel a server upgrade before restart
+// @Tags System
+// @Produce json
+// @Security UserAuthToken
+// @Param id query string true "Upgrade task ID"
+// @Success 200 {object} pkgapp.Res{data=app.UpgradeProgress}
+// @Router /api/admin/upgrade/cancel [post]
+func (h *AdminControlHandler) CancelUpgrade(c *gin.Context) {
+	if !h.allowUpgrade(c) {
+		return
+	}
+	response := pkgapp.NewResponse(c)
+	snapshot, ok := h.App.Upgrades.Cancel(c.Query("id"))
+	if !ok {
+		response.ToResponse(code.Failed.WithDetails("Upgrade is no longer cancellable").WithData(snapshot))
+		return
+	}
+	response.ToResponse(code.Success.WithData(snapshot))
+}
+
 // Upgrade triggers server automatic upgrade
 // @Summary Trigger server upgrade
 // @Description Download latest version and restart server
@@ -1121,36 +1172,17 @@ func (h *AdminControlHandler) GetSystemInfo(c *gin.Context) {
 // @Produce json
 // @Security UserAuthToken
 // @Param version query string true "Version to upgrade (e.g. 2.0.10 or latest)"
-// @Success 200 {object} pkgapp.Res "Success"
+// @Success 200 {object} pkgapp.Res{data=app.UpgradeProgress} "Success"
 // @Router /api/admin/upgrade [get]
 func (h *AdminControlHandler) Upgrade(c *gin.Context) {
-	response := pkgapp.NewResponse(c)
-	cfg := h.App.Config()
-	uid := pkgapp.GetUID(c)
-
-	if cfg.User.AdminUID != 0 && uid != int64(cfg.User.AdminUID) {
-		response.ToResponse(code.ErrorUserIsNotAdmin)
+	if !h.allowUpgrade(c) {
 		return
 	}
-
+	response := pkgapp.NewResponse(c)
 	var upgradeReq dto.UpgradeRequest
 	if ok, validErrs := pkgapp.BindAndValid(c, &upgradeReq); !ok {
 		response.ToResponse(code.ErrorInvalidParams.WithDetails(validErrs.Errors()...))
 		return
-	}
-
-	// Filter and validate Version parameter
-	// 过滤并验证 Version 参数
-	if upgradeReq.Version != "latest" {
-		v := upgradeReq.Version
-		if !strings.HasPrefix(v, "v") {
-			v = "v" + v
-		}
-		if !semver.IsValid(v) {
-			h.App.Logger().Warn("apiRouter.AdminControl.Upgrade invalid version format", zap.String("version", upgradeReq.Version))
-			response.ToResponse(code.ErrorInvalidParams.WithDetails("invalid version format"))
-			return
-		}
 	}
 
 	checkInfo := h.App.CheckVersion("")
@@ -1158,7 +1190,12 @@ func (h *AdminControlHandler) Upgrade(c *gin.Context) {
 
 	if upgradeReq.Version == "latest" {
 		if !checkInfo.VersionIsNew {
-			response.ToResponse(code.Success.WithDetails("Current version is already up to date"))
+			if active := h.App.Upgrades.Snapshot(); active.Cancellable || active.Phase == "restarting" {
+				response.ToResponse(code.Failed.WithDetails("Upgrade is already in progress").WithData(active))
+				return
+			}
+			h.App.Upgrades.ClearTerminal()
+			response.ToResponse(code.Success.WithDetails("Current version is already up to date").WithData(app.UpgradeProgress{Phase: "current", Version: strings.TrimPrefix(app.Version, "v")}))
 			return
 		}
 		version = checkInfo.VersionNewName
@@ -1167,71 +1204,134 @@ func (h *AdminControlHandler) Upgrade(c *gin.Context) {
 	}
 
 	versionRaw := strings.TrimPrefix(version, "v")
-
-	// Determine download URL
-	// At upgrade time, probe both sources in auto mode to pick the best one
-	// rather than relying on the cached background-task result.
-	// 确定下载地址：auto 模式在升级时主动探测两源，不依赖后台任务缓存。
-	useGitHub := checkInfo.GithubAvailable
-	if cfg.App.PullSource == "auto" {
-		snap := h.App.SourceSelector().Probe(c.Request.Context())
-		useGitHub = snap.UseGitHub
-	}
-
-	goos := runtime.GOOS
-	goarch := runtime.GOARCH
-
-	// Example: fast-note-sync-service-2.0.10-linux-amd64.tar.gz
-	fileName := fmt.Sprintf("fast-note-sync-service-%s-%s-%s.tar.gz", versionRaw, goos, goarch)
-	downloadURL := ""
-	if useGitHub {
-		// GitHub releases/download/[tag]/[filename]
-		// Based on user feedback: URL should NOT have 'v' in the tag part if the tag itself doesn't have it
-		downloadURL = fmt.Sprintf("https://github.com/haierkeys/fast-note-sync-service/releases/download/%s/%s", versionRaw, fileName)
-	} else {
-		// CNB download URL format
-		downloadURL = fmt.Sprintf("https://cnb.cool/haierkeys/fast-note-sync-service/-/releases/download/%s/%s", versionRaw, fileName)
-	}
-
-	h.App.Logger().Info("Starting upgrade download", zap.String("url", downloadURL), zap.String("version", versionRaw))
-
-	// Prepare temp directory
-	// 使用配置中的 TempPath 作为临时目录
-	tempDir := filepath.Join(cfg.App.TempPath, "upgrade")
-	_ = os.RemoveAll(tempDir)
-	if err := os.MkdirAll(tempDir, 0755); err != nil {
-		response.ToResponse(code.Failed.WithDetails("Failed to create temp directory: " + err.Error()))
+	if !semver.IsValid("v" + versionRaw) {
+		h.App.Logger().Warn("apiRouter.AdminControl.Upgrade invalid version format", zap.String("version", upgradeReq.Version))
+		response.ToResponse(code.ErrorInvalidParams.WithDetails("invalid version format"))
 		return
 	}
 
-	// Download
-	tarPath := filepath.Join(tempDir, fileName)
-	if err := h.downloadFile(c.Request.Context(), downloadURL, tarPath); err != nil {
-		h.App.Logger().Error("Upgrade download failed",
-			zap.String("url", downloadURL),
-			zap.Error(err),
-		)
-		response.ToResponse(code.Failed.WithDetails("Download failed: " + err.Error()))
+	cfg := h.App.Config()
+	pullSource := strings.ToLower(strings.TrimSpace(cfg.App.PullSource))
+	tempPathCfg := cfg.App.TempPath
+	githubAvailable := checkInfo.GithubAvailable
+	if tempPathCfg == "" {
+		tempPathCfg = "storage/temp"
+	}
+
+	// Bind cancellation before the first response, independent of this HTTP connection.
+	// 在首次响应前绑定独立的取消上下文，HTTP 断连不应终止后台任务。
+	upgradeCtx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+	job, ok := h.App.Upgrades.Start(versionRaw, cancel)
+	if !ok {
+		cancel()
+		response.ToResponse(code.Failed.WithDetails("Upgrade is already in progress").WithData(job))
+		return
+	}
+	// Separate directories prevent an old worker from deleting a retry's downloads.
+	// 分离临时目录，防止旧任务清理时误删重试任务的文件。
+	tempDir := filepath.Join(tempPathCfg, "upgrade", job.ID)
+	if err := os.MkdirAll(tempDir, 0700); err != nil {
+		cancel()
+		h.App.Upgrades.Fail(job.ID, "Failed to create temp directory")
+		h.App.Logger().Error("Upgrade prepare temp directory failed", zap.Error(err))
+		response.ToResponse(code.Failed.WithDetails("Failed to create temp directory"))
 		return
 	}
 
-	// Extract
-	binaryName := "fast-note-sync-service"
-	if goos == "windows" {
-		binaryName += ".exe"
-	}
-	extractedBinaryPath := filepath.Join(tempDir, binaryName)
+	// Send HTTP response and flush BEFORE starting background download/upgrade,
+	// decoupling binary download from the HTTP request ContextTimeout and ensuring
+	// the client receives confirmation before UpgradeSignal triggers graceful shutdown.
+	response.ToResponse(code.Success.WithDetails("Upgrade started in background, server will restart once download completes...").WithData(job))
+	c.Writer.Flush()
 
-	if err := h.extractBinary(tarPath, tempDir, binaryName); err != nil {
-		h.App.Logger().Error("Upgrade extract failed", zap.Error(err))
-		response.ToResponse(code.Failed.WithDetails("Extract failed: " + err.Error()))
-		return
-	}
+	go func() {
+		defer cancel()
+		handedOff := false
+		defer func() {
+			if !handedOff {
+				_ = os.RemoveAll(tempDir)
+			}
+		}()
 
-	// Trigger upgrade in App
-	h.App.TriggerUpgrade(extractedBinaryPath)
+		if shutdownCh := h.App.ShutdownCh(); shutdownCh != nil {
+			go func() {
+				select {
+				case <-shutdownCh:
+					cancel()
+				case <-upgradeCtx.Done():
+				}
+			}()
+		}
 
-	response.ToResponse(code.Success.WithDetails("Upgrade triggered, server is restarting..."))
+		// Determine download URL
+		// At upgrade time, probe both sources in auto mode to pick the best one
+		// rather than relying on the cached background-task result.
+		// 确定下载地址：auto 模式在升级时主动探测两源，不依赖后台任务缓存。
+		useGitHub := githubAvailable
+		if pullSource == "auto" && h.App.SourceSelector() != nil {
+			snap := h.App.SourceSelector().Probe(upgradeCtx)
+			useGitHub = snap.UseGitHub
+		}
+
+		goos := runtime.GOOS
+		goarch := runtime.GOARCH
+
+		// Example: fast-note-sync-service-2.0.10-linux-amd64.tar.gz
+		fileName := fmt.Sprintf("fast-note-sync-service-%s-%s-%s.tar.gz", versionRaw, goos, goarch)
+		downloadURL := ""
+		if useGitHub {
+			// GitHub releases/download/[tag]/[filename]
+			// Based on user feedback: URL should NOT have 'v' in the tag part if the tag itself doesn't have it
+			downloadURL = fmt.Sprintf("https://github.com/haierkeys/fast-note-sync-service/releases/download/%s/%s", versionRaw, fileName)
+		} else {
+			// CNB download URL format
+			downloadURL = fmt.Sprintf("https://cnb.cool/haierkeys/fast-note-sync-service/-/releases/download/%s/%s", versionRaw, fileName)
+		}
+
+		h.App.Logger().Info("Starting async upgrade download", zap.String("url", downloadURL), zap.String("version", versionRaw))
+
+		// Download
+		tarPath := filepath.Join(tempDir, fileName)
+		h.App.Upgrades.Download(job.ID, 0, 0)
+		if err := h.downloadFile(upgradeCtx, downloadURL, tarPath, job.ID); err != nil {
+			h.App.Upgrades.Fail(job.ID, "Upgrade download failed")
+			if errors.Is(err, context.Canceled) {
+				return
+			}
+			h.App.Logger().Error("Upgrade download failed",
+				zap.String("url", downloadURL),
+				zap.Error(err),
+			)
+			return
+		}
+
+		// Extract
+		binaryName := "fast-note-sync-service"
+		if goos == "windows" {
+			binaryName += ".exe"
+		}
+		extractedBinaryPath := filepath.Join(tempDir, binaryName)
+
+		h.App.Upgrades.Extract(job.ID)
+		if err := h.extractBinary(upgradeCtx, tarPath, tempDir, binaryName); err != nil {
+			h.App.Upgrades.Fail(job.ID, "Upgrade extraction failed")
+			if errors.Is(err, context.Canceled) {
+				return
+			}
+			h.App.Logger().Error("Upgrade extract failed", zap.Error(err))
+			return
+		}
+
+		// Trigger upgrade in App (HTTP response has already been sent and flushed)
+		if upgradeCtx.Err() != nil {
+			h.App.Upgrades.Fail(job.ID, "Upgrade interrupted")
+			return
+		}
+		handedOff = h.App.Upgrades.Handoff(job.ID, extractedBinaryPath)
+		if handedOff && !h.App.TriggerUpgrade(extractedBinaryPath) {
+			h.App.Upgrades.ReplacementFailed(extractedBinaryPath)
+		}
+	}()
 }
 
 // Restart triggers server automatic restart
@@ -1386,22 +1486,34 @@ func (h *AdminControlHandler) KickWSClient(c *gin.Context) {
 	response.ToResponse(code.Success.WithDetails("Client kicked successfully"))
 }
 
-func (h *AdminControlHandler) downloadFile(ctx context.Context, url string, dest string) error {
-	client := &http.Client{
-		Timeout: 3 * time.Minute,
-		Transport: &http.Transport{
-			TLSHandshakeTimeout:   30 * time.Second,
-			ResponseHeaderTimeout: 60 * time.Second,
-			IdleConnTimeout:       90 * time.Second,
-		},
-	}
+// upgradeReader also stops local extraction when cancellation wins the handoff race.
+// 取消任务后同时停止本地解压，避免继续消耗资源。
+type upgradeReader struct {
+	ctx    context.Context
+	src    io.Reader
+	report func(int64)
+	read   int64
+}
 
+func (r *upgradeReader) Read(b []byte) (int, error) {
+	if err := r.ctx.Err(); err != nil {
+		return 0, err
+	}
+	n, err := r.src.Read(b)
+	if n > 0 && r.report != nil {
+		r.read += int64(n)
+		r.report(r.read)
+	}
+	return n, err
+}
+
+func (h *AdminControlHandler) downloadFile(ctx context.Context, url, dest, id string) error {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return fmt.Errorf("create request failed: %w", err)
 	}
 
-	resp, err := client.Do(req)
+	resp, err := h.upgradeClient.Do(req)
 	if err != nil {
 		return fmt.Errorf("download request failed: %w", err)
 	}
@@ -1415,17 +1527,18 @@ func (h *AdminControlHandler) downloadFile(ctx context.Context, url string, dest
 	if err != nil {
 		return fmt.Errorf("create file failed: %w", err)
 	}
-	defer out.Close()
-
-	_, err = io.Copy(out, resp.Body)
+	report := func(n int64) { h.App.Upgrades.Download(id, n, resp.ContentLength) }
+	report(0)
+	_, err = io.Copy(out, &upgradeReader{ctx: ctx, src: resp.Body, report: report})
+	closeErr := out.Close()
 	if err != nil {
 		return fmt.Errorf("save file failed: %w", err)
 	}
 
-	return nil
+	return closeErr
 }
 
-func (h *AdminControlHandler) extractBinary(tarPath string, destDir string, binaryName string) error {
+func (h *AdminControlHandler) extractBinary(ctx context.Context, tarPath string, destDir string, binaryName string) error {
 	f, err := os.Open(tarPath)
 	if err != nil {
 		return err
@@ -1438,7 +1551,7 @@ func (h *AdminControlHandler) extractBinary(tarPath string, destDir string, bina
 	}
 	defer gzr.Close()
 
-	tr := tar.NewReader(gzr)
+	tr := tar.NewReader(&upgradeReader{ctx: ctx, src: gzr})
 
 	for {
 		header, err := tr.Next()
@@ -1452,9 +1565,9 @@ func (h *AdminControlHandler) extractBinary(tarPath string, destDir string, bina
 		// Check if it's the binary we're looking for
 		// Often files in tar.gz are in a subdirectory or have different names
 		// In alpha-release.yml: tar -czvf ... . (contents of build/platform dir)
-		if filepath.Base(header.Name) == binaryName {
+		if header.Typeflag == tar.TypeReg && header.Size > 0 && filepath.Base(header.Name) == binaryName {
 			target := filepath.Join(destDir, binaryName)
-			f, err := os.OpenFile(target, os.O_CREATE|os.O_RDWR, os.FileMode(header.Mode))
+			f, err := os.OpenFile(target, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0700)
 			if err != nil {
 				return err
 			}
@@ -1462,8 +1575,7 @@ func (h *AdminControlHandler) extractBinary(tarPath string, destDir string, bina
 				f.Close()
 				return err
 			}
-			f.Close()
-			return nil
+			return f.Close()
 		}
 	}
 

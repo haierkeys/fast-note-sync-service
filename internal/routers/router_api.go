@@ -109,6 +109,8 @@ func registerAPIRoutes(r *gin.Engine, appContainer *app.App, wss *pkgapp.Websock
 			// Admin config interface
 			// 管理员配置接口
 			auth.GET("/admin/upgrade", adminControlHandler.Upgrade)
+			auth.GET("/admin/upgrade/status", adminControlHandler.UpgradeStatus)
+			auth.POST("/admin/upgrade/cancel", adminControlHandler.CancelUpgrade)
 			auth.GET("/admin/check", adminControlHandler.CheckAdmin)
 			auth.GET("/admin/ws_clients", adminControlHandler.GetWSClients)
 			auth.DELETE("/admin/ws_client/:traceId", adminControlHandler.KickWSClient)
