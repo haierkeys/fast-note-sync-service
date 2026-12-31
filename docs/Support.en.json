@@ -152,6 +152,14 @@
     "name": "xuhsu"
   },
   {
+    "time": "2026/12/31 15:05:32",
+    "item": "Three cups of coffee ☕",
+    "amount": "90.00",
+    "unit": "¥",
+    "message": "All 28 agents across the company are counting on you—thanks for maintaining it!",
+    "name": "lummmpy"
+  },
+  {
     "time": "2026/10/18 02:16:38",
     "item": "Three cups of coffee ☕",
     "amount": "90.00",
@@ -662,6 +670,30 @@
     "unit": "USD",
     "message": "Nice work!",
     "name": "joehwang"
+  },
+  {
+    "time": "2026/12/31 14:29:27",
+    "item": "A cup of coffee ☕",
+    "amount": "30.00",
+    "unit": "¥",
+    "message": "A great product—keep up the good work",
+    "name": "Jonyoo"
+  },
+  {
+    "time": "2026/12/30 09:08:37",
+    "item": "A cup of coffee ☕",
+    "amount": "30.00",
+    "unit": "¥",
+    "message": "Hope it will be maintained and updated long-term",
+    "name": "Kevin-王磊"
+  },
+  {
+    "time": "2026/12/29 20:17:51",
+    "item": "A cup of coffee ☕",
+    "amount": "30.00",
+    "unit": "¥",
+    "message": "Connect all platforms with smooth synchronization",
+    "name": "viking"
   },
   {
     "time": "2026/12/23 12:56:20",
@@ -2214,6 +2246,14 @@
     "unit": "¥",
     "message": "Please don't write to the supported list. Also, can the supported list be turned off?",
     "name": "Ling"
+  },
+  {
+    "time": "2026/12/30 14:09:12",
+    "item": "Custom amount",
+    "amount": "9.90",
+    "unit": "¥",
+    "message": "Very useful—let me buy the developers a Luckin coffee",
+    "name": "荀彧"
   },
   {
     "time": "2026/09/13 11:45:07",

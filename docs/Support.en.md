@@ -27,6 +27,7 @@
 | 2026/03/19 13:41:05 | Four cups of coffee ☕ | **¥100.00** | 背背背疼 | Hurry up and work overtime to update |
 | 2026/03/13 17:28:40 | Four cups of coffee ☕ | **¥100.00** | 一世风霜 | Thank you so much for your open source work and dedication. The plugin is super useful. A small token of support—keep it up! 💪 |
 | 2026/03/02 09:38:26 | Four cups of coffee ☕ | **¥100.00** | xuhsu | Very good—development isn't easy, support it. |
+| 2026/12/31 15:05:32 | Three cups of coffee ☕ | **¥90.00** | lummmpy | All 28 agents across the company are counting on you—thanks for maintaining it! |
 | 2026/10/18 02:16:38 | Three cups of coffee ☕ | **¥90.00** | mktk | Thanks for open-sourcing. Hope it will continue to be updated and maintained |
 | 2026/08/22 12:04:11 | Three cups of coffee ☕ | **¥90.00** | ztmk | Nice feature, supporting this [fist salute] |
 | 2026/08/13 14:56:31 | Three cups of coffee ☕ | **¥90.00** | 胖大海 | The plugin is very useful. I hope it keeps getting better. |
@@ -91,6 +92,9 @@
 | 2026/07/16 14:14:00 | Ko-fi Support | **$5.00** | Ken | 謝謝開發者願意在telegram回答問題，這個軟體真的打開新世界，雖然是群暉新手跟開發者沒啥關係，但作者這麼晚還願意回答不相干的群輝問題，只能推了 愛開發者 |
 | 2026/06/10 16:21:00 | Ko-fi Support | **$5.00** | 椰汁🍕 | 太棒了愛開發者 |
 | 2026/04/13 05:52:00 | Ko-fi Support | **$5.00** | joehwang | Nice work! |
+| 2026/12/31 14:29:27 | A cup of coffee ☕ | **¥30.00** | Jonyoo | A great product—keep up the good work |
+| 2026/12/30 09:08:37 | A cup of coffee ☕ | **¥30.00** | Kevin-王磊 | Hope it will be maintained and updated long-term |
+| 2026/12/29 20:17:51 | A cup of coffee ☕ | **¥30.00** | viking | Connect all platforms with smooth synchronization |
 | 2026/12/23 12:56:20 | A cup of coffee ☕ | **¥30.00** | lazyjasck | Thank you for developing fast note sync. Hope you keep updating it in the future. |
 | 2026/12/21 09:19:01 | A cup of coffee ☕ | **¥30.00** | beyondx | The software is very useful. Thanks for sharing. |
 | 2026/12/20 21:03:06 | A cup of coffee ☕ | **¥30.00** | frank的OB | Please guide me on syncing. |
@@ -285,6 +289,7 @@
 | 2026/02/20 10:37:02 | Any amount of donation | **¥10.00** | 羽山猫四叶 | Thank you for making such a convenient sync software |
 | 2026/09/17 00:08:48 | Custom amount | **¥9.99** | 卡卡 | Thank you for the developer's efforts |
 | 2026/06/14 16:34:05 | Custom amount | **¥9.99** | Ling | Please don't write to the supported list. Also, can the supported list be turned off? |
+| 2026/12/30 14:09:12 | Custom amount | **¥9.90** | 荀彧 | Very useful—let me buy the developers a Luckin coffee |
 | 2026/09/13 11:45:07 | Custom amount | **¥9.90** | 嚼可乐 | Here's a cup of Luckin |
 | 2026/03/22 15:09:43 | Any amount of donation | **¥9.90** | Shifuwang | Great software, thanks to the author. |
 | 2026/01/28 12:03:03 | Any amount of donation | **¥9.90** | 华星 | Awesome🐮 |
@@ -369,4 +374,4 @@
 
 
 --- 
-*Last updated on: Tue, 29 Dec 2026 11:24:40 GMT*
+*Last updated on: Thu, 31 Dec 2026 15:05:32 GMT*
