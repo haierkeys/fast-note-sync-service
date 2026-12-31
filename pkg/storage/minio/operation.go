@@ -36,8 +36,6 @@ func (p *MinIO) SendFile(fileKey string, file io.Reader, itype string, modTime t
 
 	fileKey = path.Join(p.Config.CustomPath, fileKey)
 
-	//  k, _ := h.Open()
-
 	input := &transfermanager.UploadObjectInput{
 		Bucket:      aws.String(bucket),
 		Key:         aws.String(fileKey),
@@ -68,10 +66,13 @@ func (p *MinIO) SendContent(fileKey string, content []byte, modTime time.Time) (
 	fileKey = path.Join(p.Config.CustomPath, fileKey)
 
 	input := &transfermanager.UploadObjectInput{
-		Bucket:            aws.String(bucket),
-		Key:               aws.String(fileKey),
-		Body:              bytes.NewReader(content),
-		ChecksumAlgorithm: tmtypes.ChecksumAlgorithmSha256,
+		Bucket: aws.String(bucket),
+		Key:    aws.String(fileKey),
+		Body:   bytes.NewReader(content),
+	}
+	// An explicit algorithm would still enable a trailer under WhenRequired.
+	if !p.isGCS {
+		input.ChecksumAlgorithm = tmtypes.ChecksumAlgorithmSha256
 	}
 
 	if !modTime.IsZero() {
