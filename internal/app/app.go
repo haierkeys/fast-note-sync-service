@@ -37,6 +37,7 @@ type App struct {
 	// App-level state and control
 	shutdownCh       chan struct{}
 	UpgradeSignal    chan string
+	Upgrades         UpgradeTracker
 	StartTime        time.Time
 	wg               sync.WaitGroup
 	checkVersionMu   sync.RWMutex
@@ -582,12 +583,14 @@ func (a *App) UpdateSupportRecords(lang string, records []pkgapp.SupportRecord) 
 
 // TriggerUpgrade triggers the upgrade process
 // TriggerUpgrade 触发升级流程
-func (a *App) TriggerUpgrade(newBinaryPath string) {
+func (a *App) TriggerUpgrade(newBinaryPath string) bool {
 	a.logger.Info("Triggering upgrade", zap.String("path", newBinaryPath))
 	select {
 	case a.UpgradeSignal <- newBinaryPath:
+		return true
 	default:
 		a.logger.Warn("Upgrade signal already sent")
+		return false
 	}
 }
 

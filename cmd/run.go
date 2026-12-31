@@ -154,7 +154,12 @@ func init() {
 				case newBinaryPath := <-s.GetApp().UpgradeSignal:
 					s.logger.Info("Received upgrade/restart signal, starting smooth restart...", zap.String("newBinary", newBinaryPath))
 
-					currentBinary, _ := os.Executable()
+					currentBinary, err := os.Executable()
+					if err != nil {
+						s.logger.Error("Failed to resolve current executable path, aborting upgrade", zap.Error(err))
+						s.GetApp().Upgrades.ReplacementFailed(newBinaryPath)
+						continue
+					}
 					isRestartOnly := newBinaryPath == currentBinary
 
 					if !isRestartOnly {
@@ -162,14 +167,17 @@ func init() {
 						oldBinary := currentBinary + ".old"
 						_ = os.Remove(oldBinary)
 						if err := util.MoveFile(currentBinary, oldBinary); err != nil {
-							s.logger.Error("Failed to backup current binary", zap.Error(err))
-							return
+							s.logger.Error("Failed to backup current binary, keeping current service online", zap.Error(err))
+							s.GetApp().Upgrades.ReplacementFailed(newBinaryPath)
+							continue
 						}
 						if err := util.MoveFile(newBinaryPath, currentBinary); err != nil {
-							s.logger.Error("Failed to replace binary", zap.Error(err))
-							// Try to restore?
-							_ = util.MoveFile(oldBinary, currentBinary)
-							return
+							s.logger.Error("Failed to replace binary, restoring backup and keeping current service online", zap.Error(err))
+							if restoreErr := util.MoveFile(oldBinary, currentBinary); restoreErr != nil {
+								s.logger.Error("Failed to restore original binary backup", zap.Error(restoreErr))
+							}
+							s.GetApp().Upgrades.ReplacementFailed(newBinaryPath)
+							continue
 						}
 						if err := os.Chmod(currentBinary, 0755); err != nil {
 							s.logger.Error("Failed to set executable permission", zap.Error(err))
