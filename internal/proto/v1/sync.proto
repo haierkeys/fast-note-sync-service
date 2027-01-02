@@ -106,6 +106,7 @@ message NoteModifyOrCreateRequest {
     bool createOnly = 10;
     string context = 11;
     bool isConflictResolved = 12;
+    string clientOpId = 13; // Optional upload correlation ID / 可选上传关联 ID
 }
 
 message NoteUpdateCheckRequest {
@@ -200,6 +201,7 @@ message NoteModifyAckMessage {
     int64 lastTime = 1;
     string path = 2;
     string pathHash = 3;
+    string clientOpId = 4; // Optional upload correlation ID / 可选上传关联 ID
 }
 
 message NoteRenameAckMessage {

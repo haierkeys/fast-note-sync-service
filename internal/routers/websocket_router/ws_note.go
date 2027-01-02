@@ -63,6 +63,10 @@ func (h *NoteWSHandler) NoteModify(c *pkgapp.WebsocketClient, msg *pkgapp.WebSoc
 		h.respondErrorWithData(c, code.ErrorInvalidParams.WithDetails(errs.ErrorsToString()), errs, errs.MapsToString(), "websocket_router.note.NoteModify.BindAndValid", msg)
 		return
 	}
+	if len(params.ClientOpID) > 128 {
+		c.ToResponse(code.ErrorInvalidParams.WithDetails("clientOpId exceeds 128 bytes").WithVault(params.Vault).WithContext(params.Context))
+		return
+	}
 	if params.PathHash == "" {
 		c.ToResponse(code.ErrorInvalidParams.WithDetails("pathHash is required"))
 		return
@@ -141,6 +145,7 @@ func (h *NoteWSHandler) NoteModify(c *pkgapp.WebsocketClient, msg *pkgapp.WebSoc
 				// 内容已存在，仍需发 NoteModifyAck 以便客户端消费 pendingNoteModifies，避免无限重传
 				// Content already exists; still send NoteModifyAck so client can consume pendingNoteModifies and avoid infinite re-upload
 				c.ToResponse(code.Success.WithData(dto.NoteModifyAckMessage{
+					ClientOpID: params.ClientOpID,
 					LastTime: nodeCheck.UpdatedTimestamp,
 					Path:     params.Path,
 					PathHash: params.PathHash,
@@ -434,6 +439,7 @@ func (h *NoteWSHandler) NoteModify(c *pkgapp.WebsocketClient, msg *pkgapp.WebSoc
 			// 闸门只拒绝内容与墓碑一致的原样重报，补发删除不会丢失未同步的修改。
 			if errors.Is(err, code.ErrorStaleReviveRejected) {
 				c.ToResponse(code.Success.WithData(dto.NoteModifyAckMessage{
+					ClientOpID: params.ClientOpID,
 					Path:     params.Path,
 					PathHash: params.PathHash,
 				}).WithVault(params.Vault).WithContext(params.Context), string(NoteModifyAck))
@@ -460,6 +466,7 @@ func (h *NoteWSHandler) NoteModify(c *pkgapp.WebsocketClient, msg *pkgapp.WebSoc
 				lastTime = nodeCheck.UpdatedTimestamp
 			}
 			c.ToResponse(code.Success.WithData(dto.NoteModifyAckMessage{
+				ClientOpID: params.ClientOpID,
 				LastTime: lastTime,
 				Path:     params.Path,
 				PathHash: params.PathHash,
@@ -470,6 +477,7 @@ func (h *NoteWSHandler) NoteModify(c *pkgapp.WebsocketClient, msg *pkgapp.WebSoc
 		// 通知发送方上传已确认，携带 lastTime 和 path 供客户端更新 hashManager
 		// Notify sender of successful write with lastTime and path for client hashManager update
 		c.ToResponse(code.Success.WithData(dto.NoteModifyAckMessage{
+			ClientOpID: params.ClientOpID,
 			LastTime: note.UpdatedTimestamp,
 			Path:     note.Path,
 			PathHash: note.PathHash,
@@ -504,6 +512,7 @@ func (h *NoteWSHandler) NoteModify(c *pkgapp.WebsocketClient, msg *pkgapp.WebSoc
 		// SuccessNoUpdate also needs NoteModifyAck to prevent client pendingNoteModifies leak causing infinite re-upload
 		if nodeCheck != nil {
 			c.ToResponse(code.Success.WithData(dto.NoteModifyAckMessage{
+				ClientOpID: params.ClientOpID,
 				LastTime: nodeCheck.UpdatedTimestamp,
 				Path:     params.Path,
 				PathHash: params.PathHash,
