@@ -627,6 +627,7 @@ func (a *App) Shutdown(ctx context.Context) error {
 	}
 
 	var errs []error
+	clean := true
 
 	// 0. Close all WebSocket connections and wait for handlers to finish.
 	// This must happen before Worker Pool and Write Queue Manager shutdown
@@ -639,6 +640,7 @@ func (a *App) Shutdown(ctx context.Context) error {
 		a.logger.Info("Closing all WebSocket connections...")
 		a.wss.CloseAllConnections()
 		a.wss.WaitAllClosed(10 * time.Second)
+		clean = len(a.wss.GetClients()) == 0
 		a.logger.Info("All WebSocket connections closed")
 	}
 
@@ -647,6 +649,7 @@ func (a *App) Shutdown(ctx context.Context) error {
 	if a.ShareService != nil {
 		a.logger.Info("Shutting down share service...")
 		if err := a.ShareService.Shutdown(ctx); err != nil {
+			clean = false
 			a.logger.Warn("Share service shutdown error", zap.Error(err))
 		}
 	}
@@ -657,6 +660,7 @@ func (a *App) Shutdown(ctx context.Context) error {
 	if a.CloudflareService != nil {
 		a.logger.Info("Shutting down cloudflare service...")
 		if err := a.CloudflareService.Stop(ctx); err != nil {
+			clean = false
 			a.logger.Warn("Cloudflare service shutdown error", zap.Error(err))
 		}
 	}
@@ -666,6 +670,7 @@ func (a *App) Shutdown(ctx context.Context) error {
 	if a.GitSyncService != nil {
 		a.logger.Info("Shutting down git sync service...")
 		if err := a.GitSyncService.Shutdown(ctx); err != nil {
+			clean = false
 			a.logger.Warn("Git sync service shutdown error", zap.Error(err))
 		} else {
 			a.logger.Info("Git sync service shutdown completed")
@@ -677,6 +682,7 @@ func (a *App) Shutdown(ctx context.Context) error {
 	if a.BackupService != nil {
 		a.logger.Info("Shutting down backup service...")
 		if err := a.BackupService.Shutdown(ctx); err != nil {
+			clean = false
 			a.logger.Warn("Backup service shutdown error", zap.Error(err))
 		} else {
 			a.logger.Info("Backup service shutdown completed")
@@ -688,6 +694,7 @@ func (a *App) Shutdown(ctx context.Context) error {
 	if a.SyncLogService != nil {
 		a.logger.Info("Shutting down sync log service...")
 		if err := a.SyncLogService.Shutdown(ctx); err != nil {
+			clean = false
 			a.logger.Warn("Sync log service shutdown error", zap.Error(err))
 		} else {
 			a.logger.Info("Sync log service shutdown completed")
@@ -746,6 +753,13 @@ func (a *App) Shutdown(ctx context.Context) error {
 		return fmt.Errorf("shutdown completed with %d errors: %v", len(errs), errs)
 	}
 
+	// Preserve the marker on a partial drain without changing shutdown return codes.
+	// 任一服务未完成收尾时保留标记，不改变原有退出码。
+	if clean && ctx.Err() == nil && a.HealthService != nil {
+		if err := a.HealthService.MarkCleanShutdown(); err != nil {
+			a.logger.Warn("Could not clear integrity marker", zap.Error(err))
+		}
+	}
 	a.logger.Info("App container shutdown completed successfully")
 	return nil
 }

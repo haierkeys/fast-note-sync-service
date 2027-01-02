@@ -169,6 +169,14 @@ func NewServer(runEnv *runFlags) (*Server, error) {
 
 	validator.RegisterCustom()
 
+	// An unwritable health marker must not prevent an otherwise valid startup.
+	// 运行标记无法写入时降级为未知状态，服务仍可启动。
+	if app.HealthService != nil {
+		if err := app.HealthService.Start(); err != nil {
+			s.logger.Warn("Integrity history unavailable", zap.Error(err))
+		}
+	}
+
 	// Start scheduler
 	// 启动调度器
 	initScheduler(s)
