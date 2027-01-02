@@ -382,7 +382,7 @@ func TestFileSync_SystemJunkSkippedWithoutBatchQuery(t *testing.T) {
 	testApp.Config().App.SyncExcludeSystemJunk = boolPtr(true)
 	c, messages := newSyncFilePeer(t, testApp)
 	ctx := t.Name()
-	t.Cleanup(func() { syncDownloadDelete(ctx, "file") })
+	t.Cleanup(func() { syncDownloadDelete(1, ctx, "file") })
 
 	NewFileWSHandler(testApp).doFileSync(c, &dto.FileSyncRequest{
 		Vault: "v", Context: ctx, LastTime: 1,

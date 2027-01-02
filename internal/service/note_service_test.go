@@ -144,7 +144,8 @@ func TestNoteService_Rename_MigratesNoteHistory(t *testing.T) {
 	noteRepo.On("UpdateSnapshot", mock.Anything, oldNote.ContentLastSnapshot, oldNote.ContentLastSnapshotHash, oldNote.Version, int64(2048), int64(1)).Return(nil)
 	noteRepo.On("UpdateDelete", mock.Anything, mock.AnythingOfType("*domain.Note"), int64(1)).Return(nil)
 	noteRepo.On("CountSizeSum", mock.Anything, int64(1), int64(1)).Return(&domain.CountSizeResult{Count: 1, Size: 1024}, nil).Maybe()
-	historyRepo.On("Migrate", mock.Anything, int64(137), int64(2048), int64(1)).Return(nil)
+	migrated := make(chan struct{})
+	historyRepo.On("Migrate", mock.Anything, int64(137), int64(2048), int64(1)).Return(nil).Run(func(mock.Arguments) { close(migrated) })
 
 	svc := newNoteSvc(t, noteRepo, historyRepo, vaultSvc, folderSvc)
 
@@ -158,16 +159,11 @@ func TestNoteService_Rename_MigratesNoteHistory(t *testing.T) {
 	require.NoError(t, err)
 
 	// Rename 内部 go s.Migrate(...) 异步执行，等待 history 迁移被触发
-	deadline := time.Now().Add(2 * time.Second)
-	migrated := false
-	for time.Now().Before(deadline) {
-		if len(historyRepo.Calls) > 0 {
-			migrated = true
-			break
-		}
-		time.Sleep(20 * time.Millisecond)
+	select {
+	case <-migrated:
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for note history migration")
 	}
-	require.True(t, migrated, "Rename 后应触发 note_history 迁移（oldNoteID 137 -> newNoteID 2048）")
 	historyRepo.AssertCalled(t, "Migrate", mock.Anything, int64(137), int64(2048), int64(1))
 
 	// 确认 Rename 主流程 stub 全部命中

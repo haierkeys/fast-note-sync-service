@@ -40,6 +40,10 @@ func (stubVaultService) UpdateNoteStats(ctx context.Context, noteSize, noteCount
 	return nil
 }
 
+func (stubVaultService) UpdateFileStats(context.Context, int64, int64, int64, int64) error {
+	return nil
+}
+
 // stubFolderService 仅覆盖 SyncResourceFID（成功路径会异步调用它）。
 type stubFolderService struct {
 	FolderService

@@ -79,7 +79,9 @@ func ValidateSafeRelPath(rel string) bool {
 	if strings.ContainsRune(rel, '\\') {
 		return false
 	}
-	if strings.HasPrefix(rel, "/") || filepath.VolumeName(rel) != "" {
+	// VolumeName follows the host OS. A path can later be synced to Windows.
+	hasDrive := len(rel) >= 2 && rel[1] == ':' && ((rel[0] >= 'a' && rel[0] <= 'z') || (rel[0] >= 'A' && rel[0] <= 'Z'))
+	if hasDrive || strings.HasPrefix(rel, "/") || filepath.VolumeName(rel) != "" {
 		return false
 	}
 	// Reject any ".." segment before cleaning so inputs like "a/../b" or "../x" are rejected explicitly.

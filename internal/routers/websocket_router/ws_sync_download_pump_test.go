@@ -137,24 +137,50 @@ func TestPump_OutOfOrderAck_AdvancesToHighestWatermark(t *testing.T) {
 	}
 }
 
-// TestPump_IsLast_DeletesEntry_AndStops verifies the isLast page terminates the pump loop and
-// destroys the cache entry (design §4.1/§4.5: "isLast 页发完即删 cache").
-func TestPump_IsLast_DeletesEntry_AndStops(t *testing.T) {
+func TestPump_WaitsForOutstandingAcksBeforeReleasingQueue(t *testing.T) {
 	var sentLog []int
 	withFakeSendSyncPage(t, &sentLog)
+	var terminalPages []int
+	original := sendTerminalSyncPageFunc
+	sendTerminalSyncPageFunc = func(_ *pkgapp.WebsocketClient, _, _, _ string, pageIndex, _ int) {
+		terminalPages = append(terminalPages, pageIndex)
+	}
+	t.Cleanup(func() { sendTerminalSyncPageFunc = original })
 
 	ctx := "ctx-islast-" + t.Name()
-	entry := newTestDownloadEntry(ctx, 3, 10) // window bigger than totalPages: would try to send all 3 in one go
-	syncDownloadStore(ctx, "note", entry)
+	entry := newTestDownloadEntry(ctx, 3, 4)
+	syncDownloadStore(1, ctx, "note", entry)
+	t.Cleanup(func() { syncDownloadDelete(1, ctx, "note") })
 
-	pump(nil, entry)
-
-	want := []int{0, 1, 2}
-	if !intSliceEqual(sentLog, want) {
-		t.Fatalf("sent %v, want %v (pump must stop right after the isLast page)", sentLog, want)
+	ack := func(page int) { handlePageAck(nil, entry, page, "note", zap.NewNop(), "test") }
+	for pull := 0; pull < 2; pull++ {
+		sentLog = nil
+		ack(-1) // initial pull, then a retry before all non-final pages are acknowledged
+		if !intSliceEqual(sentLog, []int{0, 1, 2}) {
+			t.Fatalf("pull %d sent pages %v", pull, sentLog)
+		}
+		ack(0)
+		if entry.isCompleted() || len(entry.MessageQueue) != 3 || entry.AckedPage != 1 {
+			t.Fatal("the last page was sent but page 1 still needs acknowledgement")
+		}
 	}
-	if _, ok := syncDownloadGet(ctx, "note"); ok {
-		t.Fatal("expected entry to be deleted from cache after isLast page was sent")
+	ack(1)
+	if len(terminalPages) != 0 || len(sentLog) != 3 {
+		t.Fatalf("normal ACKs must not trigger extra pages: sent=%v terminal=%v", sentLog, terminalPages)
+	}
+	gotEntry, ok := syncDownloadGet(1, ctx, "note")
+	if !ok {
+		t.Fatal("expected completed tombstone entry to remain briefly in cache after isLast page")
+	}
+	if !gotEntry.isCompleted() {
+		t.Fatal("expected completion after all non-final pages were acknowledged")
+	}
+	if gotEntry.MessageQueue != nil {
+		t.Fatal("expected MessageQueue payload memory to be released upon completion")
+	}
+	ack(1)
+	if !intSliceEqual(terminalPages, []int{2}) {
+		t.Fatalf("late duplicate ACK should receive one terminal page, got %v", terminalPages)
 	}
 }
 
@@ -260,8 +286,8 @@ func TestHandlePageAck_TableDriven(t *testing.T) {
 			entry := newTestDownloadEntry(ctx, tc.numPages, tc.window)
 			entry.AckedPage = tc.seedAckedPage
 			entry.SentPage = tc.seedSentPage
-			syncDownloadStore(ctx, "note", entry)
-			t.Cleanup(func() { syncDownloadDelete(ctx, "note") })
+			syncDownloadStore(1, ctx, "note", entry)
+			t.Cleanup(func() { syncDownloadDelete(1, ctx, "note") })
 
 			handlePageAck(nil, entry, tc.pageIndex, "note", zap.NewNop(), "test-trace")
 

@@ -8,7 +8,6 @@ import (
 	"github.com/haierkeys/fast-note-sync-service/internal/app"
 	"github.com/haierkeys/fast-note-sync-service/internal/dto"
 	svcmocks "github.com/haierkeys/fast-note-sync-service/internal/service/mocks"
-	pkgapp "github.com/haierkeys/fast-note-sync-service/pkg/app"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 )
@@ -54,7 +53,7 @@ func TestFolderSync_TombstoneNotRevivedByClientReport(t *testing.T) {
 	h := NewFolderWSHandler(testApp)
 	c, originMessages := newSyncDeletePeer(t, testApp)
 	other, otherMessages := newSyncDeletePeer(t, testApp)
-	c.UserClients = pkgapp.ConnStorage{nil: other}
+	c.Server.AddUserClient(other)
 
 	h.doFolderSync(c, &dto.FolderSyncRequest{
 		Context: "ctx-1",
@@ -89,7 +88,7 @@ func TestFolderSync_TombstoneCheckErrorSkipsRevive(t *testing.T) {
 	h := NewFolderWSHandler(testApp)
 	c, originMessages := newSyncDeletePeer(t, testApp)
 	other, otherMessages := newSyncDeletePeer(t, testApp)
-	c.UserClients = pkgapp.ConnStorage{nil: other}
+	c.Server.AddUserClient(other)
 
 	h.doFolderSync(c, &dto.FolderSyncRequest{
 		Context: "ctx-1",
@@ -126,7 +125,7 @@ func TestFolderSync_FreshFolderStillCreated(t *testing.T) {
 	h := NewFolderWSHandler(testApp)
 	c, originMessages := newSyncDeletePeer(t, testApp)
 	other, otherMessages := newSyncDeletePeer(t, testApp)
-	c.UserClients = pkgapp.ConnStorage{nil: other}
+	c.Server.AddUserClient(other)
 
 	h.doFolderSync(c, &dto.FolderSyncRequest{
 		Context: "ctx-2",

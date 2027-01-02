@@ -119,7 +119,7 @@ func (r *vaultRepository) Create(ctx context.Context, vault *domain.Vault, uid i
 	var result *domain.Vault
 	var createErr error
 
-	err := r.dao.ExecuteWrite(ctx, uid, r, func(db *gorm.DB) error {
+	err := r.dao.ExecuteWriteWithRetry(ctx, uid, r, func(db *gorm.DB) error {
 		u := query.Use(db).Vault
 		m := &model.Vault{
 			Vault:     vault.Name,
@@ -149,7 +149,7 @@ func (r *vaultRepository) Create(ctx context.Context, vault *domain.Vault, uid i
 // Update updates a vault
 // Update 更新仓库
 func (r *vaultRepository) Update(ctx context.Context, vault *domain.Vault, uid int64) error {
-	return r.dao.ExecuteWrite(ctx, uid, r, func(db *gorm.DB) error {
+	return r.dao.ExecuteWriteWithRetry(ctx, uid, r, func(db *gorm.DB) error {
 		u := query.Use(db).Vault
 		m := r.toModel(vault)
 		m.UpdatedAt = timex.Now()
@@ -161,7 +161,7 @@ func (r *vaultRepository) Update(ctx context.Context, vault *domain.Vault, uid i
 // UpdateNoteCountSize updates the note count and size of the vault
 // UpdateNoteCountSize 更新仓库的笔记数量和大小
 func (r *vaultRepository) UpdateNoteCountSize(ctx context.Context, noteSize, noteCount, vaultID, uid int64) error {
-	return r.dao.ExecuteWrite(ctx, uid, r, func(db *gorm.DB) error {
+	return r.dao.ExecuteWriteWithRetry(ctx, uid, r, func(db *gorm.DB) error {
 		u := query.Use(db).Vault
 
 		_, err := u.WithContext(ctx).Where(
@@ -178,7 +178,7 @@ func (r *vaultRepository) UpdateNoteCountSize(ctx context.Context, noteSize, not
 // UpdateFileCountSize updates the file count and size of the vault
 // UpdateFileCountSize 更新仓库的文件数量和大小
 func (r *vaultRepository) UpdateFileCountSize(ctx context.Context, fileSize, fileCount, vaultID, uid int64) error {
-	return r.dao.ExecuteWrite(ctx, uid, r, func(db *gorm.DB) error {
+	return r.dao.ExecuteWriteWithRetry(ctx, uid, r, func(db *gorm.DB) error {
 		u := query.Use(db).Vault
 
 		_, err := u.WithContext(ctx).Where(
@@ -218,7 +218,7 @@ func (r *vaultRepository) List(ctx context.Context, uid int64) ([]*domain.Vault,
 // Delete deletes the vault (soft delete)
 // Delete 删除仓库（软删除）
 func (r *vaultRepository) Delete(ctx context.Context, id, uid int64) error {
-	return r.dao.ExecuteWrite(ctx, uid, r, func(db *gorm.DB) error {
+	return r.dao.ExecuteWriteWithRetry(ctx, uid, r, func(db *gorm.DB) error {
 		u := query.Use(db).Vault
 
 		_, err := u.WithContext(ctx).Where(

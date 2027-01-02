@@ -64,8 +64,18 @@ func AutoMigrate(db *gorm.DB, key string) error {
 			if field.Name == "db" {
 				continue
 			}
+			// NoteTag has no generated query field. Preserve its migration.
+			if field.Name == "Setting" {
+				if _, generated := t.FieldByName("NoteTag"); !generated {
+					goContent += strings.ReplaceAll(goContentFunc, "{NAME}", "NoteTag")
+				}
+			}
 			fields = append(fields, field.Name+"{}")
-			goContent += strings.ReplaceAll(goContentFunc, "{NAME}", field.Name)
+			block := strings.ReplaceAll(goContentFunc, "{NAME}", field.Name)
+			if field.Name == "Setting" {
+				block = strings.Replace(block, "Setting{}", "Setting{}, SettingHistory{}", 1)
+			}
+			goContent += block
 			//goContentHeader += fmt.Sprintf("type %s = %s\n", field.Name, field.Type.Name())
 		}
 		//goContent += "\tcase \"\":\n\t\treturn db.AutoMigrate(" + strings.Join(fields, ", ") + ")"

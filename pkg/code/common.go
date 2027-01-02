@@ -25,6 +25,7 @@ var (
 	ErrorAuthTokenUARestricted     = NewError(313)
 	ErrorAuthTokenClientRestricted = NewError(314)
 	ErrorAuthTokenScopeRestricted  = NewError(315)
+	ErrorClientVersionTooOld       = NewError(316)
 
 	// --- User Related (400-419) ---
 	ErrorUserRegister               = NewError(400)

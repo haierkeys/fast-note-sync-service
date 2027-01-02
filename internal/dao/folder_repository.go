@@ -88,7 +88,7 @@ func (r *folderRepository) GetByFID(ctx context.Context, fid int64, vaultID, uid
 
 func (r *folderRepository) Create(ctx context.Context, folder *domain.Folder, uid int64) (*domain.Folder, error) {
 	var result *domain.Folder
-	err := r.Dao.ExecuteWrite(ctx, uid, r, func(db *gorm.DB) error {
+	err := r.Dao.ExecuteWriteWithRetry(ctx, uid, r, func(db *gorm.DB) error {
 		m := r.domainToModel(folder)
 		m.CreatedAt = timex.Now()
 		m.UpdatedAt = timex.Now()
@@ -109,7 +109,7 @@ func (r *folderRepository) Create(ctx context.Context, folder *domain.Folder, ui
 
 func (r *folderRepository) Update(ctx context.Context, folder *domain.Folder, uid int64) (*domain.Folder, error) {
 	var result *domain.Folder
-	err := r.Dao.ExecuteWrite(ctx, uid, r, func(db *gorm.DB) error {
+	err := r.Dao.ExecuteWriteWithRetry(ctx, uid, r, func(db *gorm.DB) error {
 		m := r.domainToModel(folder)
 		m.UpdatedAt = timex.Now()
 		m.UpdatedTimestamp = timex.Now().UnixMilli()

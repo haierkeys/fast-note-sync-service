@@ -817,7 +817,7 @@ func (r *fileRepository) RecycleClear(ctx context.Context, path, pathHash string
 // Only updates the folder ID (FID) without touching updated_timestamp
 // Used by SyncResourceFID to avoid polluting incremental sync timestamps
 func (r *fileRepository) UpdateFID(ctx context.Context, id, fid, uid int64) error {
-	return r.dao.ExecuteWrite(ctx, uid, r, func(db *gorm.DB) error {
+	return r.dao.ExecuteWriteWithRetry(ctx, uid, r, func(db *gorm.DB) error {
 		u := r.file(uid).File
 		_, err := u.WithContext(ctx).Where(u.ID.Eq(id)).UpdateSimple(u.FID.Value(fid))
 		return err

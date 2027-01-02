@@ -191,6 +191,11 @@ func (r *settingRepository) Create(ctx context.Context, setting *domain.Setting,
 		result = sRes
 
 		result.Content = content
+		// Legacy writes have already updated the sidecar. A failed snapshot must not
+		// cause the client to repeat a successful non-idempotent write.
+		if err := db.WithContext(ctx).Transaction(func(tx *gorm.DB) error { return appendSettingVersion(ctx, tx, m, content) }); err != nil {
+			r.dao.Logger().Warn("setting history snapshot failed", zap.Error(err))
+		}
 		return nil
 	})
 
@@ -244,6 +249,11 @@ func (r *settingRepository) Update(ctx context.Context, setting *domain.Setting,
 		result = sRes
 
 		result.Content = content
+		// Legacy writes have already updated the sidecar. A failed snapshot must not
+		// cause the client to repeat a successful non-idempotent write.
+		if err := db.WithContext(ctx).Transaction(func(tx *gorm.DB) error { return appendSettingVersion(ctx, tx, m, content) }); err != nil {
+			r.dao.Logger().Warn("setting history snapshot failed", zap.Error(err))
+		}
 		return nil
 	})
 
@@ -295,6 +305,9 @@ func (r *settingRepository) Delete(ctx context.Context, id, uid int64) error {
 			return err
 		}
 
+		if err := db.WithContext(ctx).Where("setting_id = ?", id).Delete(&model.SettingHistory{}).Error; err != nil {
+			return err
+		}
 		// Delete physical files
 		// 删除物理文件
 		folder := r.dao.GetSettingFolderPath(uid, id)
@@ -319,6 +332,9 @@ func (r *settingRepository) DeletePhysicalByTime(ctx context.Context, timestamp,
 
 		if err == nil {
 			for _, m := range mList {
+				if err := db.WithContext(ctx).Where("setting_id = ?", m.ID).Delete(&model.SettingHistory{}).Error; err != nil {
+					return err
+				}
 				folder := r.dao.GetSettingFolderPath(uid, m.ID)
 				_ = r.dao.RemoveContentFolder(folder)
 			}
@@ -416,6 +432,9 @@ func (r *settingRepository) DeleteByVaultID(ctx context.Context, vaultID, uid in
 	return r.dao.ExecuteWrite(ctx, uid, r, func(db *gorm.DB) error {
 		u := r.setting(uid).Setting
 
+		if err := db.WithContext(ctx).Where("vault_id = ?", vaultID).Delete(&model.SettingHistory{}).Error; err != nil {
+			return err
+		}
 		// 1. Find all record IDs under the Vault to clean up files
 		// 1. 查找该 Vault 下的所有记录 ID，以便清理文件
 		mList, err := u.WithContext(ctx).Where(u.VaultID.Eq(vaultID)).Select(u.ID).Find()

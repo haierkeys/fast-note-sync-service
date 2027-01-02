@@ -134,14 +134,21 @@ func (h *AdminControlHandler) GetConfig(c *gin.Context) {
 		return
 	}
 
+	enabled := cfg.App.SettingHistoryEnabled == nil || *cfg.App.SettingHistoryEnabled
+	keep := 8
+	if cfg.App.SettingHistoryKeepVersions != nil && *cfg.App.SettingHistoryKeepVersions >= 0 {
+		keep = *cfg.App.SettingHistoryKeepVersions
+	}
 	data := &dto.AdminConfig{
-		FontSet:                 &cfg.WebGUI.FontSet,
-		RegisterIsEnable:        &cfg.User.RegisterIsEnable,
-		FileChunkSize:           &cfg.App.FileChunkSize,
-		SoftDeleteRetentionTime: &cfg.App.SoftDeleteRetentionTime,
-		UploadSessionTimeout:    &cfg.App.UploadSessionTimeout,
-		HistoryKeepVersions:     cfg.App.HistoryKeepVersions,
-		HistorySaveDelay:        &cfg.App.HistorySaveDelay,
+		FontSet:                    &cfg.WebGUI.FontSet,
+		RegisterIsEnable:           &cfg.User.RegisterIsEnable,
+		FileChunkSize:              &cfg.App.FileChunkSize,
+		SoftDeleteRetentionTime:    &cfg.App.SoftDeleteRetentionTime,
+		UploadSessionTimeout:       &cfg.App.UploadSessionTimeout,
+		HistoryKeepVersions:        cfg.App.HistoryKeepVersions,
+		SettingHistoryEnabled:      &enabled,
+		SettingHistoryKeepVersions: &keep,
+		HistorySaveDelay:           &cfg.App.HistorySaveDelay,
 		// DefaultAPIFolder:        &cfg.App.DefaultAPIFolder,
 		AdminUID:                      &cfg.User.AdminUID,
 		AuthTokenKey:                  &cfg.Security.AuthTokenKey,
@@ -224,6 +231,10 @@ func (h *AdminControlHandler) UpdateConfig(c *gin.Context) {
 
 	// Validate historyKeepVersions cannot be less than 100
 	// 验证 historyKeepVersions 不能小于 100
+	if params.SettingHistoryKeepVersions != nil && *params.SettingHistoryKeepVersions < 0 {
+		response.ToResponse(code.ErrorInvalidParams.WithDetails("settingHistoryKeepVersions must be at least 0"))
+		return
+	}
 	if params.HistoryKeepVersions != nil && *params.HistoryKeepVersions > 0 && *params.HistoryKeepVersions < 100 {
 		logger.Warn("apiRouter.WebGUI.UpdateConfig invalid historyKeepVersions",
 			zap.Int("value", *params.HistoryKeepVersions))
@@ -317,6 +328,12 @@ func (h *AdminControlHandler) UpdateConfig(c *gin.Context) {
 	}
 	if params.UploadSessionTimeout != nil {
 		cfg.App.UploadSessionTimeout = *params.UploadSessionTimeout
+	}
+	if params.SettingHistoryKeepVersions != nil {
+		cfg.App.SettingHistoryKeepVersions = params.SettingHistoryKeepVersions
+	}
+	if params.SettingHistoryEnabled != nil {
+		cfg.App.SettingHistoryEnabled = params.SettingHistoryEnabled
 	}
 	if params.HistoryKeepVersions != nil {
 		cfg.App.HistoryKeepVersions = params.HistoryKeepVersions

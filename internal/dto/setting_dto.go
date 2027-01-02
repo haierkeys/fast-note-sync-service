@@ -26,6 +26,9 @@ type SettingModifyOrCreateRequest struct {
 	Ctime       int64  `json:"ctime" form:"ctime" example:"1700000000"`                  // Creation timestamp // 创建时间戳
 	Mtime       int64  `json:"mtime" form:"mtime" example:"1700000000"`                  // Modification timestamp // 修改时间戳
 	Context     string `json:"context" form:"context" example:"ctx123"`                  // Context // 同步上下文
+	// ClientOpID opaque client operation identifier echoed back in matching ACK; optional
+	// ClientOpID 客户端操作 ID，在对应 ACK 中原样回显；可选字段
+	ClientOpID string `json:"clientOpId,omitempty"`
 }
 
 // SettingDeleteRequest Parameters for deleting settings
@@ -35,6 +38,9 @@ type SettingDeleteRequest struct {
 	Path     string `json:"path" form:"path" binding:"required" example:"User/Theme"` // Setting path // 配置路径
 	PathHash string `json:"pathHash" form:"pathHash" example:"hash123"`               // Path hash // 路径哈希
 	Context  string `json:"context" form:"context" example:"ctx123"`                  // Context // 同步上下文
+	// ClientOpID opaque client operation identifier echoed back in matching ACK; optional
+	// ClientOpID 客户端操作 ID，在对应 ACK 中原样回显；可选字段
+	ClientOpID string `json:"clientOpId,omitempty"`
 }
 
 // SettingClearRequest Parameters for clearing settings
@@ -91,11 +97,11 @@ type SettingSyncRequest struct {
 	Vault           string                    `json:"vault" form:"vault" binding:"required" example:"MyVault"` // Vault name // 保险库名称
 	LastTime        int64                     `json:"lastTime" form:"lastTime" example:"1700000000"`           // Last sync time // 最后同步时间
 	Cover           bool                      `json:"cover" form:"cover" example:"false"`                      // Whether to cover existing // 是否覆盖现有配置
-	BatchIndex      int                       `json:"batchIndex" form:"batchIndex" example:"0"`               // Current batch index (0-based) // 当前批次索引（0 起）
-	TotalBatches    int                       `json:"totalBatches" form:"totalBatches" example:"1"`           // Total batch count // 总批次数
+	BatchIndex      int                       `json:"batchIndex" form:"batchIndex" example:"0"`                // Current batch index (0-based) // 当前批次索引（0 起）
+	TotalBatches    int                       `json:"totalBatches" form:"totalBatches" example:"1"`            // Total batch count // 总批次数
 	Settings        []SettingSyncCheckRequest `json:"settings" form:"settings"`                                // Settings to check // 待检查配置列表
 	DelSettings     []SettingSyncDelSetting   `json:"delSettings" form:"delSettings"`                          // Settings to delete // 待删除配置列表
-	MissingSettings []SettingSyncDelSetting   `json:"missingSettings" form:"missingSettings"`                        // Missing settings // 缺失配置列表
+	MissingSettings []SettingSyncDelSetting   `json:"missingSettings" form:"missingSettings"`                  // Missing settings // 缺失配置列表
 }
 
 // ---------------- DTO / Response ----------------
@@ -103,6 +109,7 @@ type SettingSyncRequest struct {
 // SettingDTO Setting data transfer object
 // SettingDTO 配置数据传输对象
 type SettingDTO struct {
+	Revision         string     `json:"revision,omitempty"`
 	ID               int64      `json:"id" form:"id"`                     // Setting ID // 配置 ID
 	Action           string     `json:"-" form:"action"`                  // Action // 动作
 	Path             string     `json:"path" form:"path"`                 // Setting path // 配置路径

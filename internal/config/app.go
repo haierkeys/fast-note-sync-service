@@ -28,6 +28,12 @@ type AppSettings struct {
 	// HistoryKeepVersions number of historical versions to keep, default 100; yaml 显式 0 = 无限保留不清理，nil 才用默认 100
 	// HistoryKeepVersions 历史记录保留版本数，默认 100；yaml 显式 0 = 无限保留不清理，nil 才用默认 100
 	HistoryKeepVersions *int `yaml:"history-keep-versions" default:"100"`
+	// SettingHistoryEnabled whether setting history recording is enabled, default true (nil means enabled)
+	// SettingHistoryEnabled 是否开启配置历史记录（独立于笔记历史），默认开启（nil 视作开启）
+	SettingHistoryEnabled *bool `yaml:"setting-history-enabled" default:"true"`
+	// SettingHistoryKeepVersions number of setting history versions to keep, default 8; yaml 显式 0 = 无限保留不清理，nil 才用默认 8
+	// SettingHistoryKeepVersions 配置历史保留版本数（独立于笔记历史），默认 8；yaml 显式 0 = 无限保留不清理，nil 才用默认 8
+	SettingHistoryKeepVersions *int `yaml:"setting-history-keep-versions" default:"8"`
 	// HistorySaveDelay historical record save delay time, supports format: 10s (seconds), 1m (minutes), default 10s
 	// HistorySaveDelay历史记录保存延迟时间，支持格式：10s（秒）、1m（分钟），默认 10s
 	HistorySaveDelay string `yaml:"history-save-delay" default:"10s"`
@@ -81,8 +87,8 @@ type AppSettings struct {
 
 	FtsBleveEnabled  *bool `yaml:"fts-bleve-enabled" default:"true"`    // Bleve FTS enabled flag // 是否启用 Bleve 全文搜索（默认启用）
 	FtsBleveStoreRaw *bool `yaml:"fts-bleve-store-raw" default:"false"` // Bleve FTS store raw content flag // Bleve 全文搜索是否存储原始文本（默认启用为方案 B，若设为 false 则为仅索引不存储的方案 A）
-	SyncDownChunkNum int `yaml:"sync-down-chunk-num" default:"200"` // Serial download sync page chunk size // 串行下载同步的分块数量
-	SyncUpChunkNum   int `yaml:"sync-up-chunk-num" default:"100"`  // Serial upload sync batch size // 串行上传同步的分包大小
+	SyncDownChunkNum int   `yaml:"sync-down-chunk-num" default:"200"`   // Serial download sync page chunk size // 串行下载同步的分块数量
+	SyncUpChunkNum   int   `yaml:"sync-up-chunk-num" default:"100"`     // Serial upload sync batch size // 串行上传同步的分包大小
 
 	// PipelineWindowUp negotiated upload sliding-window size for pv>=2 connections; 0 disables
 	// the window (stop-and-wait, same as pre-3.6.0 behavior — this is the runtime rollback
@@ -102,7 +108,7 @@ type AppSettings struct {
 	// *int for the same explicit-0-vs-unset reason as PipelineWindowUp.
 	// PipelineWindowDown pv>=2 连接协商的下行滑动窗口大小；0 表示禁用窗口（stop-and-wait，与 3.6.0 前行为一致）。读取处钳制到 [0,16]。
 	// 与 PipelineWindowUp 相同的「显式 0 vs 未写」原因，使用 *int。
-	PipelineWindowDown *int `yaml:"pipeline-window-down" default:"4"`
+	PipelineWindowDown    *int  `yaml:"pipeline-window-down" default:"4"`
 	SyncExcludeSystemJunk *bool `yaml:"sync-exclude-system-junk" default:"false"` // Reject/ignore OS junk files (.DS_Store, Thumbs.db, desktop.ini, "._*") on WebSocket upload/rename when true; *bool avoids defaults.Set overwriting explicit false // 开启后在 WebSocket 上传/改名入口静默过滤系统垃圾文件（.DS_Store、Thumbs.db、desktop.ini、"._*"），默认 false；使用 *bool 避免 defaults.Set 覆盖显式 false
 }
 
@@ -145,4 +151,3 @@ func (a AppSettings) PipelineWindowDownClamped() int {
 	}
 	return clampWindow(*a.PipelineWindowDown, 16)
 }
-
