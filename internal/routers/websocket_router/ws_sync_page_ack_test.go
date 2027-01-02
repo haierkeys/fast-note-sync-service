@@ -197,11 +197,11 @@ func TestSyncEnd_PagedQueueRegisteredBeforeEnd(t *testing.T) {
 			c, messages := newSyncPageAckPeer(t, testApp, func(b []byte) {
 				if bytes.Contains(b, []byte(endAction+"|")) {
 					sawEnd.Store(true)
-					_, ok := syncDownloadGet(syncContext, kind)
+					_, ok := syncDownloadGet(1, syncContext, kind)
 					registeredAtEnd.Store(ok)
 				}
 			})
-			t.Cleanup(func() { syncDownloadDelete(syncContext, kind) })
+			t.Cleanup(func() { syncDownloadDelete(1, syncContext, kind) })
 
 			switch kind {
 			case "note":

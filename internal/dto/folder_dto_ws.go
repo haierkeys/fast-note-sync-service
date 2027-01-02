@@ -46,6 +46,9 @@ type FolderModifyAckMessage struct {
 	LastTime int64  `json:"lastTime"` // Server write timestamp // 服务端写入时间戳
 	Path     string `json:"path"`     // Folder path // 文件夹路径
 	PathHash string `json:"pathHash"` // Path hash // 路径哈希值
+	// ClientOpID opaque client operation identifier echoed back in matching ACK; optional
+	// ClientOpID 客户端操作 ID，在对应 ACK 中原样回显；可选字段
+	ClientOpID string `json:"clientOpId,omitempty"`
 }
 
 // FolderRenameAckMessage folder rename operation ACK
@@ -54,6 +57,9 @@ type FolderRenameAckMessage struct {
 	LastTime int64  `json:"lastTime"` // Server write timestamp // 服务端写入时间戳
 	Path     string `json:"path"`     // New folder path // 文件夹新路径
 	PathHash string `json:"pathHash"` // Path hash // 路径哈希值
+	// ClientOpID opaque client operation identifier echoed back in matching ACK; optional
+	// ClientOpID 客户端操作 ID，在对应 ACK 中原样回显；可选字段
+	ClientOpID string `json:"clientOpId,omitempty"`
 }
 
 // FolderDeleteAckMessage folder delete operation ACK
@@ -62,4 +68,7 @@ type FolderDeleteAckMessage struct {
 	LastTime int64  `json:"lastTime"` // Server write timestamp // 服务端写入时间戳
 	Path     string `json:"path"`     // Folder path // 文件夹路径
 	PathHash string `json:"pathHash"` // Path hash // 路径哈希值
+	// ClientOpID opaque client operation identifier echoed back in matching ACK; optional
+	// ClientOpID 客户端操作 ID，在对应 ACK 中原样回显；可选字段
+	ClientOpID string `json:"clientOpId,omitempty"`
 }

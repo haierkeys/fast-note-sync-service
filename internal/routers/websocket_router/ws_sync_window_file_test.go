@@ -143,7 +143,7 @@ func TestFileSync_OutOfWindowIdenticalSkipsUpload(t *testing.T) {
 	testApp := newSyncFileTestApp(t, f)
 	c, messages := newSyncFilePeer(t, testApp)
 	ctx := t.Name()
-	t.Cleanup(func() { syncDownloadDelete(ctx, "file") })
+	t.Cleanup(func() { syncDownloadDelete(1, ctx, "file") })
 
 	NewFileWSHandler(testApp).doFileSync(c, &dto.FileSyncRequest{
 		Vault: "v", Context: ctx, LastTime: 1,
@@ -192,7 +192,7 @@ func TestFileSync_OutOfWindowOtherVerdictsUnchanged(t *testing.T) {
 			testApp := newSyncFileTestApp(t, f)
 			c, messages := newSyncFilePeer(t, testApp)
 			ctx := t.Name()
-			t.Cleanup(func() { syncDownloadDelete(ctx, "file") })
+			t.Cleanup(func() { syncDownloadDelete(1, ctx, "file") })
 
 			NewFileWSHandler(testApp).doFileSync(c, &dto.FileSyncRequest{
 				Vault: "v", Context: ctx, LastTime: 1,
@@ -219,7 +219,7 @@ func TestFileSync_LastTimeZeroNoBatchQueryUnchanged(t *testing.T) {
 	testApp := newSyncFileTestApp(t, f)
 	c, messages := newSyncFilePeer(t, testApp)
 	ctx := t.Name()
-	t.Cleanup(func() { syncDownloadDelete(ctx, "file") })
+	t.Cleanup(func() { syncDownloadDelete(1, ctx, "file") })
 
 	NewFileWSHandler(testApp).doFileSync(c, &dto.FileSyncRequest{
 		Vault: "v", Context: ctx, LastTime: 0,
@@ -248,7 +248,7 @@ func TestFileSync_BatchQueryErrorFallsBackToUpload(t *testing.T) {
 	testApp := newSyncFileTestApp(t, f)
 	c, messages := newSyncFilePeer(t, testApp)
 	ctx := t.Name()
-	t.Cleanup(func() { syncDownloadDelete(ctx, "file") })
+	t.Cleanup(func() { syncDownloadDelete(1, ctx, "file") })
 
 	NewFileWSHandler(testApp).doFileSync(c, &dto.FileSyncRequest{
 		Vault: "v", Context: ctx, LastTime: 1,
@@ -280,7 +280,7 @@ func TestFileSync_SkippedEntryNoWarningWithoutFileWrite(t *testing.T) {
 	// 只授予附件读权限，无 file_w。
 	c.Scope = "p:ws f:file_r"
 	ctx := t.Name()
-	t.Cleanup(func() { syncDownloadDelete(ctx, "file") })
+	t.Cleanup(func() { syncDownloadDelete(1, ctx, "file") })
 
 	NewFileWSHandler(testApp).doFileSync(c, &dto.FileSyncRequest{
 		Vault: "v", Context: ctx, LastTime: 1,

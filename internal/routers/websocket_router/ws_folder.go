@@ -1,14 +1,15 @@
 package websocket_router
 
 import (
-	"time"
+	"errors"
 
 	"github.com/haierkeys/fast-note-sync-service/internal/app"
 	"github.com/haierkeys/fast-note-sync-service/internal/dto"
+	"github.com/haierkeys/fast-note-sync-service/internal/synccursor"
 	pkgapp "github.com/haierkeys/fast-note-sync-service/pkg/app"
 	"github.com/haierkeys/fast-note-sync-service/pkg/code"
 	logpkg "github.com/haierkeys/fast-note-sync-service/pkg/logger"
-	"github.com/haierkeys/fast-note-sync-service/pkg/timex"
+	"github.com/haierkeys/fast-note-sync-service/pkg/safego"
 	"go.uber.org/zap"
 )
 
@@ -31,14 +32,14 @@ func (h *FolderWSHandler) FolderSync(c *pkgapp.WebsocketClient, msg *pkgapp.WebS
 
 	// 分批协议：totalBatches > 1 时归集到缓存，集齐后统一执行差量同步
 	// Batch protocol: accumulate into cache when totalBatches > 1, then run diff sync when all collected
-	if params.TotalBatches > 1 {
-		entry, created := syncBatchGetOrCreate(params.Context, "folder", params.TotalBatches)
+	entry, created, ok := beginSyncBatch(c, params.Context, "folder",
+		syncBatchScope{vault: params.Vault, direction: params.Direction, lastTime: params.LastTime}, params.BatchIndex, params.TotalBatches)
+	if !ok {
+		return
+	}
+	if entry != nil {
+		uid := c.User.UID
 		if created {
-			// 观测用：若此 context+type 早已集齐并被清理，这里会是迟到重传重建的孤儿 entry
-			// （见同步流水线设计 §3.3 第 2 点），5min TTL 会自动回收，不做额外防护
-			// Observability: if this context+type had already been collected and cleaned up,
-			// this is a late-retransmit rebuild of an orphan entry (design §3.3 point 2);
-			// the 5-minute TTL reclaims it automatically, no extra protection needed
 			h.App.Logger().Debug("websocket_router.folder.FolderSync: created new batch cache entry",
 				zap.String(logpkg.FieldTraceID, c.TraceID),
 				zap.String("context", params.Context),
@@ -46,57 +47,47 @@ func (h *FolderWSHandler) FolderSync(c *pkgapp.WebsocketClient, msg *pkgapp.WebS
 				zap.Int("totalBatches", params.TotalBatches))
 		}
 
-		entry.mu.Lock()
-		// 重复 BatchIndex（客户端因未收到 ack 而重传）时跳过 append/计数，只重发 ack
-		// Duplicate BatchIndex (client retransmitted after missing the ack): skip append/count, just resend the ack
-		if !entry.markBatchReceived(params.BatchIndex) {
-			for _, f := range params.Folders {
-				entry.Items = append(entry.Items, f)
-			}
-			entry.ReceivedCount++
-			for _, df := range params.DelFolders {
-				entry.DelItems = append(entry.DelItems, df)
-			}
-			for _, mf := range params.MissingFolders {
-				entry.MissingItems = append(entry.MissingItems, mf)
-			}
-			entry.UpdatedAt = time.Now()
+		items := make([]interface{}, len(params.Folders))
+		for i, f := range params.Folders {
+			items[i] = f
 		}
-		received := entry.ReceivedCount
-		total := entry.TotalBatches
-		entry.mu.Unlock()
+		delItems := make([]interface{}, len(params.DelFolders))
+		for i, df := range params.DelFolders {
+			delItems[i] = df
+		}
+		missingItems := make([]interface{}, len(params.MissingFolders))
+		for i, mf := range params.MissingFolders {
+			missingItems[i] = mf
+		}
 
-		// 无条件先回 BatchAck（含集齐的最后一批）：旧客户端把多出的最后一批 ack 静默丢弃
-		// （无监听者的 emit，见设计 §2.1 事实4），新客户端窗口协议靠它滑动
-		// Unconditionally send BatchAck first (including the batch that completes collection):
-		// old clients silently drop the extra ack for the last batch (emit with no listener,
-		// design §2.1 fact 4); new clients rely on it to slide the window
+		ready, rawItems, rawDelItems, rawMissingItems := entry.collectBatch(
+			uid, params.Context, "folder", params.BatchIndex, items, delItems, missingItems,
+		)
+
+		// 无条件先回 BatchAck（含集齐的最后一批）
 		c.ToResponse(code.Success.WithData(map[string]interface{}{
 			"context":    params.Context,
 			"batchIndex": params.BatchIndex,
 		}).WithVault(params.Vault).WithContext(params.Context), FolderSyncBatchAck)
 
-		if received < total {
-			// 未集齐：等待其余批次
-			// Not all batches received yet: wait for the rest
+		if !ready {
 			return
 		}
 
-		syncBatchDelete(params.Context, "folder")
-		allFolders := make([]dto.FolderSyncCheckRequest, 0, len(entry.Items))
-		for _, item := range entry.Items {
+		allFolders := make([]dto.FolderSyncCheckRequest, 0, len(rawItems))
+		for _, item := range rawItems {
 			allFolders = append(allFolders, item.(dto.FolderSyncCheckRequest))
 		}
 		params.Folders = allFolders
 
-		allDelFolders := make([]dto.FolderSyncDelFolder, 0, len(entry.DelItems))
-		for _, item := range entry.DelItems {
+		allDelFolders := make([]dto.FolderSyncDelFolder, 0, len(rawDelItems))
+		for _, item := range rawDelItems {
 			allDelFolders = append(allDelFolders, item.(dto.FolderSyncDelFolder))
 		}
 		params.DelFolders = allDelFolders
 
-		allMissingFolders := make([]dto.FolderSyncDelFolder, 0, len(entry.MissingItems))
-		for _, item := range entry.MissingItems {
+		allMissingFolders := make([]dto.FolderSyncDelFolder, 0, len(rawMissingItems))
+		for _, item := range rawMissingItems {
 			allMissingFolders = append(allMissingFolders, item.(dto.FolderSyncDelFolder))
 		}
 		params.MissingFolders = allMissingFolders
@@ -108,110 +99,133 @@ func (h *FolderWSHandler) FolderSync(c *pkgapp.WebsocketClient, msg *pkgapp.WebS
 // doFolderSync 执行文件夹差量同步核心逻辑（原 FolderSync 函数体）
 // doFolderSync runs the core folder differential sync logic
 func (h *FolderWSHandler) doFolderSync(c *pkgapp.WebsocketClient, params *dto.FolderSyncRequest) {
-	// 新一轮同步取代本连接该类型的旧轮：清理旧轮残留的下行分页条目
-	// A new round supersedes this connection's old rounds of the same type: drop their entries.
-	syncDownloadDropStale(connDone(c), "folder", params.Context)
+	syncDownloadDropStale(connDoneChan(c), "folder", params.Context)
 	ctx := c.Context()
 	uid := c.User.UID
+	pullOnly, pushOnly := params.Direction == syncPull, params.Direction == syncPush
 
-	// Check and create vault
-	h.App.VaultService.GetOrCreate(ctx, uid, params.Vault)
+	// Normalize all incoming paths (#451)
+	for i := range params.Folders {
+		params.Folders[i].Path, params.Folders[i].PathHash = normalizePathAndHash(params.Folders[i].Path, params.Folders[i].PathHash)
+	}
+	for i := range params.DelFolders {
+		params.DelFolders[i].Path, params.DelFolders[i].PathHash = normalizePathAndHash(params.DelFolders[i].Path, params.DelFolders[i].PathHash)
+	}
+	for i := range params.MissingFolders {
+		params.MissingFolders[i].Path, params.MissingFolders[i].PathHash = normalizePathAndHash(params.MissingFolders[i].Path, params.MissingFolders[i].PathHash)
+	}
+
+	// A pull only reads existing vaults. 拉取只读取已有仓库。
+	if !pullOnly {
+		if _, err := h.App.VaultService.GetOrCreate(ctx, uid, params.Vault); err != nil {
+			h.respondErrorWithMeta(c, code.ErrorVaultNotFound, err, "FolderSync.ResolveVault", FolderReceiveSync, params.Vault, params.Context, "")
+			return
+		}
+	}
 
 	folderSvc := h.App.GetFolderService(c.ClientType(), c.ClientName(), c.ClientVersion())
 
-	var cFolders map[string]dto.FolderSyncCheckRequest = make(map[string]dto.FolderSyncCheckRequest)
-	var cFoldersKeys map[string]struct{} = make(map[string]struct{}, 0)
+	cFolders := make(map[string]dto.FolderSyncCheckRequest, len(params.Folders))
+	cFoldersKeys := make(map[string]struct{}, len(params.Folders))
 	if len(params.Folders) > 0 {
 		for _, f := range params.Folders {
 			cFolders[f.PathHash] = f
-		}
-		for _, folder := range params.Folders {
-			cFoldersKeys[folder.PathHash] = struct{}{}
+			cFoldersKeys[f.PathHash] = struct{}{}
 		}
 	}
 
 	var messageQueue []dto.WSQueuedMessage
 	var needModifyCount int64
 	var needDeleteCount int64
-	var cDelFoldersKeys map[string]struct{} = make(map[string]struct{})
+	cDelFoldersKeys := make(map[string]struct{})
+
+	hasWritePermission := pkgapp.VerifyPermissions(c.GetScope(), "ws", c.ClientType(), "note_w")
 
 	// Handle deleted folders from client
-	if len(params.DelFolders) > 0 {
-		hasWritePermission := pkgapp.VerifyPermissions(c.Scope, "ws", c.ClientType(), "note_w")
-
-		for _, delFolder := range params.DelFolders {
-
-			// Check if folder exists before deleting
-			checkFolder, err := folderSvc.Get(ctx, uid, &dto.FolderGetRequest{
-				Vault:    params.Vault,
-				PathHash: delFolder.PathHash,
-			})
-
-			if err == nil && checkFolder != nil && checkFolder.Action != "delete" {
-				if !hasWritePermission {
-					h.App.Logger().Warn("websocket_router.folder.FolderSync: permission denied for deletion",
-						zap.String(logpkg.FieldTraceID, c.TraceID),
-						zap.Int64(logpkg.FieldUID, uid),
-						zap.String(logpkg.FieldPath, delFolder.Path))
-					continue
-				}
-
-				delParams := &dto.FolderDeleteRequest{
+	if pullOnly || pushOnly {
+		for _, folder := range params.DelFolders {
+			cDelFoldersKeys[folder.PathHash] = struct{}{}
+			delete(cFoldersKeys, folder.PathHash)
+		}
+	} else if len(params.DelFolders) > 0 {
+		if !hasWritePermission {
+			h.App.Logger().Warn("websocket_router.folder.FolderSync: permission denied for deletion batch",
+				zap.String(logpkg.FieldTraceID, c.TraceID),
+				zap.Int64(logpkg.FieldUID, uid),
+				zap.Int("count", len(params.DelFolders)))
+		} else {
+			for _, delFolder := range params.DelFolders {
+				// Check if folder exists before deleting
+				checkFolder, err := folderSvc.Get(ctx, uid, &dto.FolderGetRequest{
 					Vault:    params.Vault,
-					Path:     delFolder.Path,
 					PathHash: delFolder.PathHash,
+				})
+
+				if err != nil && !errors.Is(err, code.ErrorFolderNotFound) {
+					h.respondErrorWithMeta(c, code.ErrorFolderDeleteFailed, err, "FolderSync.CheckDelete", FolderReceiveSync, params.Vault, params.Context, delFolder.Path)
+					return
 				}
-				folder, err := folderSvc.Delete(ctx, uid, delParams)
-				if err != nil {
-					h.App.Logger().Error("websocket_router.folder.FolderSync.FolderService.Delete",
-						zap.String(logpkg.FieldTraceID, c.TraceID),
-						zap.Int64(logpkg.FieldUID, uid),
-						zap.String(logpkg.FieldPath, delFolder.Path),
-						zap.Error(err))
-					continue
-				}
-				cDelFoldersKeys[delFolder.PathHash] = struct{}{}
-				// 与单条删除入口一致：幂等删除只保留排除记录，不重复广播。
-				if folder.Unchanged {
-					continue
-				}
-				// Broadcast deletion to other clients
-				c.BroadcastResponse(code.Success.WithData(
-					dto.FolderSyncDeleteMessage{
+				if err == nil && checkFolder != nil && checkFolder.Action != "delete" {
+					delParams := &dto.FolderDeleteRequest{
+						Vault:    params.Vault,
+						Path:     delFolder.Path,
+						PathHash: delFolder.PathHash,
+					}
+					folder, err := folderSvc.Delete(ctx, uid, delParams)
+					if err != nil {
+						h.respondErrorWithMeta(c, code.ErrorFolderDeleteFailed, err, "FolderSync.Delete", FolderReceiveSync, params.Vault, params.Context, delFolder.Path)
+						return
+					}
+					cDelFoldersKeys[delFolder.PathHash] = struct{}{}
+
+					// Broadcast deletion to other clients asynchronously (copy message value)
+					if folder.Unchanged {
+						continue
+					}
+					delMsg := dto.FolderSyncDeleteMessage{
 						Path:             folder.Path,
 						PathHash:         folder.PathHash,
 						Ctime:            folder.Ctime,
 						Mtime:            folder.Mtime,
 						UpdatedTimestamp: folder.UpdatedTimestamp,
-					},
-				).WithVault(params.Vault).WithContext(params.Context), true, FolderSyncDelete)
-			} else {
-				// 不存在或已删除：仍排除客户端主动删除的路径，但不向其他端广播。
-				cDelFoldersKeys[delFolder.PathHash] = struct{}{}
+					}
+					vaultName := params.Vault
+					safego.Go(h.App.Logger(), func() {
+						c.BroadcastResponse(code.Success.WithData(delMsg).WithVault(vaultName), true, FolderSyncDelete)
+					})
+				} else {
+					// Record exclusion only; do NOT broadcast blind delete with UpdatedTimestamp: 0 (#514)
+					h.App.Logger().Debug("websocket_router.folder.FolderSync: deleted folder not found or already deleted on server, skipping blind delete broadcast",
+						zap.String(logpkg.FieldTraceID, c.TraceID),
+						zap.String("pathHash", delFolder.PathHash))
+					cDelFoldersKeys[delFolder.PathHash] = struct{}{}
+				}
 			}
-
 		}
 	}
 
 	// Handle missing folders on client
-	if params.LastTime > 0 && len(params.MissingFolders) > 0 {
+	if !pushOnly && params.LastTime > 0 && len(params.MissingFolders) > 0 {
 		for _, missingFolder := range params.MissingFolders {
+			if _, excluded := cDelFoldersKeys[missingFolder.PathHash]; pullOnly && excluded {
+				continue
+			}
 			folder, err := folderSvc.Get(ctx, uid, &dto.FolderGetRequest{
 				Vault:    params.Vault,
 				Path:     missingFolder.Path,
 				PathHash: missingFolder.PathHash,
 			})
 			if err != nil {
-				h.App.Logger().Warn("websocket_router.folder.FolderSync.FolderService.Get",
-					zap.String(logpkg.FieldTraceID, c.TraceID),
-					zap.String("pathHash", missingFolder.PathHash),
-					zap.Error(err))
-				continue
+				if errors.Is(err, code.ErrorFolderNotFound) {
+					continue
+				}
+				h.respondErrorWithMeta(c, code.ErrorFolderGetFailed, err, "FolderSync.GetMissing", FolderReceiveSync, params.Vault, params.Context, missingFolder.Path)
+				return
 			}
 			if folder != nil && folder.Action != "delete" {
 				messageQueue = append(messageQueue, dto.WSQueuedMessage{
-						Context: params.Context,
-					Action: FolderSyncModify,
+					Context: params.Context,
+					Action:  FolderSyncModify,
 					Data: dto.FolderSyncModifyMessage{
 						Path:             folder.Path,
 						PathHash:         folder.PathHash,
@@ -226,16 +240,18 @@ func (h *FolderWSHandler) doFolderSync(c *pkgapp.WebsocketClient, params *dto.Fo
 		}
 	}
 
-	// Get updated folders from server
-	// 获取服务端更新的文件夹列表
-
 	// Record sync start time before querying to avoid missing writes that occur during query processing.
-	// 查询前记录同步开始时间，防止查询处理期间的写入被遗漏（经典增量同步快照时间戳方案）。
-	syncStartTime := timex.Now().UnixMilli()
+	syncStartTime := synccursor.BeforeRead(c.User.UID)
 
-	list, err := folderSvc.ListByUpdatedTimestamp(ctx, uid, params.Vault, params.LastTime)
+	// Push must see older tombstones before creating local-only folders.
+	// 推送时必须对照历史墓碑，避免重建已删除的目录。
+	since := params.LastTime
+	if pushOnly {
+		since = 0
+	}
+	list, err := folderSvc.ListByUpdatedTimestamp(ctx, uid, params.Vault, since)
 	if err != nil {
-		h.respondError(c, code.ErrorFolderListFailed, err, "websocket_router.folder.FolderSync.ListByUpdatedTimestamp")
+		h.respondErrorWithMeta(c, code.ErrorFolderListFailed, err, "websocket_router.folder.FolderSync.ListByUpdatedTimestamp", FolderReceiveSync, params.Vault, params.Context, "")
 		return
 	}
 
@@ -245,10 +261,17 @@ func (h *FolderWSHandler) doFolderSync(c *pkgapp.WebsocketClient, params *dto.Fo
 		}
 
 		if folder.Action == "delete" {
-			delete(cFoldersKeys, folder.PathHash)
+			_, clientHas := cFolders[folder.PathHash]
+			if clientHas {
+				delete(cFoldersKeys, folder.PathHash)
+			}
+			// Full sync (LastTime == 0): only emit FolderSyncDelete for folders actually present on the client (#471)
+			if pullOnly || pushOnly || (c.ProtoVersion >= 2 && params.LastTime == 0 && !clientHas) {
+				continue
+			}
 			messageQueue = append(messageQueue, dto.WSQueuedMessage{
-						Context: params.Context,
-				Action: FolderSyncDelete,
+				Context: params.Context,
+				Action:  FolderSyncDelete,
 				Data: dto.FolderSyncDeleteMessage{
 					Path:             folder.Path,
 					PathHash:         folder.PathHash,
@@ -261,11 +284,10 @@ func (h *FolderWSHandler) doFolderSync(c *pkgapp.WebsocketClient, params *dto.Fo
 		} else {
 			delete(cFoldersKeys, folder.PathHash)
 			_, exists := cFolders[folder.PathHash]
-			if !exists {
-
+			if !exists && !pushOnly {
 				messageQueue = append(messageQueue, dto.WSQueuedMessage{
-						Context: params.Context,
-					Action: FolderSyncModify,
+					Context: params.Context,
+					Action:  FolderSyncModify,
 					Data: dto.FolderSyncModifyMessage{
 						Path:             folder.Path,
 						PathHash:         folder.PathHash,
@@ -279,90 +301,84 @@ func (h *FolderWSHandler) doFolderSync(c *pkgapp.WebsocketClient, params *dto.Fo
 		}
 	}
 
-	if len(cFoldersKeys) > 0 {
-		for pathHash := range cFoldersKeys {
-			folder := cFolders[pathHash]
+	if !pullOnly && len(cFoldersKeys) > 0 {
+		if !hasWritePermission {
+			h.App.Logger().Warn("websocket_router.folder.FolderSync: permission denied for folder creation",
+				zap.String(logpkg.FieldTraceID, c.TraceID),
+				zap.Int64(logpkg.FieldUID, uid),
+				zap.Int("count", len(cFoldersKeys)))
+		} else {
+			for pathHash := range cFoldersKeys {
+				folder := cFolders[pathHash]
 
-			// Tombstone gate: stale client reports must not revive server-deleted folders;
-			// matching notes/files, reports with mtime after deletion (within tolerance) are
-			// treated as re-creations and allowed through. On lookup error, skip conservatively:
-			// a missed folder can be repaired in a later sync, whereas a wrong allow-through
-			// resurrects the tombstone and broadcasts it to every device.
-			// 墓碑闸门：服务端已删除的目录不得被客户端陈旧上报复活
-			// （客户端快照失效后的全量重报会把删除顶回来，是复活拉锯的主要目录通道）；
-			// 与笔记/文件同一规则，mtime 晚于删除时刻（含容差）的上报视为重新创建，放行。
-			// 查询出错时同样保守跳过：漏报目录可由后续同步补上，错误放行则会把墓碑翻回 create 并广播到所有设备。
-			stale, err := folderSvc.IsStaleRevive(ctx, uid, params.Vault, folder.PathHash, folder.Mtime)
-			if err != nil {
-				h.App.Logger().Warn("websocket_router.folder.FolderSync.IsStaleRevive failed, skip folder",
-					zap.String(logpkg.FieldTraceID, c.TraceID),
-					zap.String(logpkg.FieldPath, folder.Path),
-					zap.Error(err))
-				continue
-			}
-			if stale {
-				h.App.Logger().Debug("websocket_router.folder.FolderSync.skipDeletedFolder",
-					zap.String(logpkg.FieldTraceID, c.TraceID),
-					zap.String(logpkg.FieldPath, folder.Path))
-				continue
-			}
+				// 墓碑闸门：服务端已删除的目录不得被客户端陈旧上报复活
+				// （增量窗口外的旧墓碑不在 list 中，必须单独查询）。
+				// Tombstone gate: client-reported folders must not revive server-side deletions
+				// (old tombstones fall outside the incremental window, so check explicitly).
+				stale, err := folderSvc.IsStaleRevive(ctx, uid, params.Vault, folder.PathHash, folder.Mtime)
+				if err != nil {
+					h.App.Logger().Warn("websocket_router.folder.FolderSync.IsStaleRevive failed, skip folder",
+						zap.String(logpkg.FieldTraceID, c.TraceID),
+						zap.String(logpkg.FieldPath, folder.Path),
+						zap.Error(err))
+					continue
+				}
+				if stale {
+					h.App.Logger().Debug("websocket_router.folder.FolderSync.skipDeletedFolder",
+						zap.String(logpkg.FieldTraceID, c.TraceID),
+						zap.String(logpkg.FieldPath, folder.Path))
+					continue
+				}
 
-			newFolder, err := folderSvc.UpdateOrCreate(ctx, uid, &dto.FolderCreateRequest{
-				Vault:    params.Vault,
-				Path:     folder.Path,
-				PathHash: folder.PathHash,
-			})
-			if err != nil {
-				h.logError(c, "websocket_router.folder.FolderSync.UpdateOrCreate", err)
-				continue
-			}
-			c.BroadcastResponse(code.Success.WithData(
-				dto.FolderSyncModifyMessage{
+				newFolder, err := folderSvc.UpdateOrCreate(ctx, uid, &dto.FolderCreateRequest{
+					Vault:    params.Vault,
+					Path:     folder.Path,
+					PathHash: folder.PathHash,
+				})
+				if err != nil {
+					h.respondErrorWithMeta(c, code.ErrorFolderModifyOrCreateFailed, err, "FolderSync.UpdateOrCreate", FolderReceiveSync, params.Vault, params.Context, folder.Path)
+					return
+				}
+				modMsg := dto.FolderSyncModifyMessage{
 					Path:             newFolder.Path,
 					PathHash:         newFolder.PathHash,
 					Ctime:            newFolder.Ctime,
 					Mtime:            newFolder.Mtime,
 					UpdatedTimestamp: newFolder.UpdatedTimestamp,
-				},
-			).WithVault(params.Vault).WithContext(params.Context), true, FolderSyncModify)
+				}
+				vaultName := params.Vault
+				safego.Go(h.App.Logger(), func() {
+					c.BroadcastResponse(code.Success.WithData(modMsg).WithVault(vaultName), true, FolderSyncModify)
+				})
+			}
 		}
 	}
 
-	// 先登记分页队列，再发结束消息：客户端收到结束消息会立刻回首个分页确认，
-	// 开启并行处理时该确认可能抢在登记之前到达，被当作找不到队列丢弃，本轮下载就此卡住。
-	// Register the paged queue before sending the End message: the client acks the first page
-	// as soon as End arrives, and with parallel dispatch that ack could land before the queue
-	// was stored, be dropped as "entry not found" and stall the whole download round.
+	// Store paginated download entry BEFORE sending FolderSyncEnd to eliminate TOCTOU race (#498)
 	if len(messageQueue) > 0 {
 		pageSize := h.App.Config().App.SyncDownChunkNum
 		if pageSize <= 0 {
 			pageSize = 50 // 默认值防呆
 		}
-		// 窗口协商：仅 pv>=2 连接启用下行窗口，旧连接固定 0（stop-and-wait，见设计 §4.2/§4.4）
-		// Window negotiation: only pv>=2 connections get the download window enabled, old
-		// connections stay at 0 (stop-and-wait, see design §4.2/§4.4)
 		window := 0
 		if c.ProtoVersion >= 2 {
 			window = h.App.Config().App.PipelineWindowDownClamped()
 		}
 		entry := &syncDownloadEntry{
+			UID:          uid,
 			Context:      params.Context,
 			TypeName:     "folder",
 			Vault:        params.Vault,
 			MessageQueue: messageQueue,
 			PageSize:     pageSize,
 			Window:       window,
+			ConnDone:     connDoneChan(c),
 		}
-		entry.ConnDone = connDone(c)
-		syncDownloadStore(params.Context, "folder", entry)
-		// 默认不自动发送，等待客户端拉取
+		syncDownloadStore(uid, params.Context, "folder", entry)
 	}
 
 	// Send FolderSyncEnd message
-	// 发送 FolderSyncEnd 消息
-	c.ToResponse(code.Success.WithData(&dto.FolderSyncEndMessage{
-		// Use syncStartTime (recorded before query) to prevent writes during query processing from being missed.
-		// 使用查询前记录 of syncStartTime，防止查询处理期间的写入在下次增量同步时被永久遗漏。
+	c.ToResponse(code.Success.WithData(dto.FolderSyncEndMessage{
 		LastTime:        syncStartTime,
 		NeedModifyCount: needModifyCount,
 		NeedDeleteCount: needDeleteCount,
@@ -379,7 +395,7 @@ func (h *FolderWSHandler) FolderSyncPageAck(c *pkgapp.WebsocketClient, msg *pkga
 		return
 	}
 
-	entry, ok := syncDownloadGet(params.Context, "folder")
+	entry, ok := syncDownloadGet(c.User.UID, params.Context, "folder")
 	if !ok {
 		handleSyncPageAckNotFound(h.App.Logger(), "FolderSyncPageAck", c.TraceID, params.Context)
 		return
@@ -387,7 +403,6 @@ func (h *FolderWSHandler) FolderSyncPageAck(c *pkgapp.WebsocketClient, msg *pkga
 
 	handlePageAck(c, entry, params.PageIndex, "folder", h.App.Logger(), c.TraceID)
 }
-
 
 // FolderModify handles folder modification/creation
 func (h *FolderWSHandler) FolderModify(c *pkgapp.WebsocketClient, msg *pkgapp.WebSocketMessage) {
@@ -397,18 +412,23 @@ func (h *FolderWSHandler) FolderModify(c *pkgapp.WebsocketClient, msg *pkgapp.We
 		h.respondErrorWithData(c, code.ErrorInvalidParams.WithDetails(errs.ErrorsToString()), errs, errs.MapsToString(), "websocket_router.folder.FolderModify.BindAndValid", msg)
 		return
 	}
+	if !validateClientOpID(c, msg, params.ClientOpID, params.Vault, params.Context, params.Path) {
+		return
+	}
+	params.Path, params.PathHash = normalizePathAndHash(params.Path, params.PathHash)
 
 	uid := c.User.UID
 	folder, err := h.App.GetFolderService(c.ClientType(), c.ClientName(), c.ClientVersion()).UpdateOrCreate(c.Context(), uid, params)
 	if err != nil {
-		h.respondError(c, code.ErrorFolderModifyOrCreateFailed, err, "websocket_router.folder.FolderModify.UpdateOrCreate")
+		h.respondError(c, code.ErrorFolderModifyOrCreateFailed, err, "websocket_router.folder.FolderModify.UpdateOrCreate", msg)
 		return
 	}
 
 	c.ToResponse(code.Success.WithData(dto.FolderModifyAckMessage{
-		LastTime: folder.UpdatedTimestamp,
-		Path:     folder.Path,
-		PathHash: folder.PathHash,
+		LastTime:   folder.UpdatedTimestamp,
+		Path:       folder.Path,
+		PathHash:   folder.PathHash,
+		ClientOpID: params.ClientOpID,
 	}).WithVault(params.Vault).WithContext(params.Context), string(FolderModifyAck))
 	c.BroadcastResponse(code.Success.WithData(
 		dto.FolderSyncModifyMessage{
@@ -430,18 +450,23 @@ func (h *FolderWSHandler) FolderDelete(c *pkgapp.WebsocketClient, msg *pkgapp.We
 		h.respondErrorWithData(c, code.ErrorInvalidParams.WithDetails(errs.ErrorsToString()), errs, errs.MapsToString(), "websocket_router.folder.FolderDelete.BindAndValid", msg)
 		return
 	}
+	if !validateClientOpID(c, msg, params.ClientOpID, params.Vault, params.Context, params.Path) {
+		return
+	}
+	params.Path, params.PathHash = normalizePathAndHash(params.Path, params.PathHash)
 
 	uid := c.User.UID
 	folder, err := h.App.GetFolderService(c.ClientType(), c.ClientName(), c.ClientVersion()).Delete(c.Context(), uid, params)
 	if err != nil {
-		h.respondError(c, code.ErrorFolderDeleteFailed, err, "websocket_router.folder.FolderDelete.Delete")
+		h.respondError(c, code.ErrorFolderDeleteFailed, err, "websocket_router.folder.FolderDelete.Delete", msg)
 		return
 	}
 
 	c.ToResponse(code.Success.WithData(dto.FolderDeleteAckMessage{
-		LastTime: folder.UpdatedTimestamp,
-		Path:     folder.Path,
-		PathHash: folder.PathHash,
+		LastTime:   folder.UpdatedTimestamp,
+		Path:       folder.Path,
+		PathHash:   folder.PathHash,
+		ClientOpID: params.ClientOpID,
 	}).WithVault(params.Vault).WithContext(params.Context), string(FolderDeleteAck))
 	// 记录不存在或已删除（幂等重复删除）：只回 Ack，不广播，避免向其他设备重复下发删除
 	if folder.Unchanged {
@@ -467,19 +492,25 @@ func (h *FolderWSHandler) FolderRename(c *pkgapp.WebsocketClient, msg *pkgapp.We
 		h.respondErrorWithData(c, code.ErrorInvalidParams.WithDetails(errs.ErrorsToString()), errs, errs.MapsToString(), "websocket_router.folder.FolderRename.BindAndValid", msg)
 		return
 	}
+	if !validateClientOpID(c, msg, params.ClientOpID, params.Vault, params.Context, params.Path) {
+		return
+	}
+	params.Path, params.PathHash = normalizePathAndHash(params.Path, params.PathHash)
+	params.OldPath, params.OldPathHash = normalizePathAndHash(params.OldPath, params.OldPathHash)
 
 	uid := c.User.UID
 	folderSvc := h.App.GetFolderService(c.ClientType(), c.ClientName(), c.ClientVersion())
 	oldFolder, newFolder, err := folderSvc.Rename(c.Context(), uid, params)
 	if err != nil {
-		h.respondError(c, code.ErrorFolderRenameFailed, err, "websocket_router.folder.FolderRename.Rename")
+		h.respondError(c, code.ErrorFolderRenameFailed, err, "websocket_router.folder.FolderRename.Rename", msg)
 		return
 	}
 
 	c.ToResponse(code.Success.WithData(dto.FolderRenameAckMessage{
-		LastTime: newFolder.UpdatedTimestamp,
-		Path:     newFolder.Path,
-		PathHash: newFolder.PathHash,
+		LastTime:   newFolder.UpdatedTimestamp,
+		Path:       newFolder.Path,
+		PathHash:   newFolder.PathHash,
+		ClientOpID: params.ClientOpID,
 	}).WithVault(params.Vault).WithContext(params.Context), string(FolderRenameAck))
 
 	// 如果 oldFolder 为空，说明是新增文件夹
@@ -505,5 +536,4 @@ func (h *FolderWSHandler) FolderRename(c *pkgapp.WebsocketClient, msg *pkgapp.We
 		OldPathHash:      oldFolder.PathHash,
 		UpdatedTimestamp: newFolder.UpdatedTimestamp,
 	}).WithVault(params.Vault), true, FolderSyncRename)
-
 }

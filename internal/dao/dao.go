@@ -13,6 +13,7 @@ import (
 	"github.com/haierkeys/fast-note-sync-service/internal/config"
 	"github.com/haierkeys/fast-note-sync-service/internal/model"
 	"github.com/haierkeys/fast-note-sync-service/internal/query"
+	"github.com/haierkeys/fast-note-sync-service/internal/synccursor"
 	"github.com/haierkeys/fast-note-sync-service/pkg/fileurl"
 	"github.com/haierkeys/fast-note-sync-service/pkg/util"
 	"github.com/haierkeys/fast-note-sync-service/pkg/writequeue"
@@ -622,6 +623,14 @@ func (d *Dao) ExecuteWrite(ctx context.Context, uid int64, r daoDBCustomKey, fn 
 	// 判断是否启用写队列
 	enableQueue := (cfg.EnableWriteQueue == nil || *cfg.EnableWriteQueue)
 
+	runWrite := func(db *gorm.DB) error {
+		if uid > 0 {
+			done := synccursor.BeginWrite(uid)
+			defer done()
+		}
+		return fn(db.WithContext(ctx))
+	}
+
 	if enableQueue {
 		if d.writeQueueMgr == nil {
 			return fmt.Errorf("writeQueueMgr is nil, must inject via WithWriteQueueManager")
@@ -631,7 +640,7 @@ func (d *Dao) ExecuteWrite(ctx context.Context, uid int64, r daoDBCustomKey, fn 
 			if db == nil {
 				return fmt.Errorf("database connection is nil (uid=%d, dbKey=%s)", uid, dbKey)
 			}
-			return fn(db.WithContext(ctx))
+			return runWrite(db)
 		})
 	}
 
@@ -662,7 +671,7 @@ func (d *Dao) ExecuteWrite(ctx context.Context, uid int64, r daoDBCustomKey, fn 
 	if db == nil {
 		return fmt.Errorf("database connection is nil (uid=%d)", uid)
 	}
-	return fn(db.WithContext(ctx))
+	return runWrite(db)
 }
 
 // ExecuteRead executes read operation (executed directly, not through write queue)
