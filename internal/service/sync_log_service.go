@@ -52,6 +52,10 @@ type SyncLogService interface {
 	// List 分页查询同步日志
 	List(ctx context.Context, uid int64, vaultID int64, logType, action string, page, pageSize int) ([]*dto.SyncLogDTO, int64, error)
 
+	// LatestOrigins looks up successful changes within a single vault and resource type.
+	// LatestOrigins 只查询指定笔记库和资源类型内的成功变更。
+	LatestOrigins(ctx context.Context, uid, vaultID int64, kind domain.SyncLogType, hashes []string) ([]domain.SyncOrigin, error)
+
 	// CleanupByTime removes sync logs older than the given cutoff time for all users
 	// CleanupByTime 清理所有用户在指定截止时间之前的同步日志
 	CleanupByTime(ctx context.Context, cutoffTime int64) error
@@ -236,6 +240,10 @@ func (s *syncLogService) List(ctx context.Context, uid int64, vaultID int64, log
 		result = append(result, s.domainToDTO(l))
 	}
 	return result, total, nil
+}
+
+func (s *syncLogService) LatestOrigins(ctx context.Context, uid, vaultID int64, kind domain.SyncLogType, hashes []string) ([]domain.SyncOrigin, error) {
+	return s.repo.LatestOrigins(ctx, uid, vaultID, kind, hashes)
 }
 
 // CleanupByTime removes sync logs older than the given cutoff time for all users

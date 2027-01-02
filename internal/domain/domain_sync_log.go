@@ -78,6 +78,16 @@ type SyncLog struct {
 	CreatedAt     timex.Time    // Log creation time // 日志创建时间
 }
 
+// SyncOrigin exposes only the latest recorded device and action for one path.
+// SyncOrigin 只公开该路径最近记录的设备与操作。
+type SyncOrigin struct {
+	Path       string        `json:"path"`
+	ClientName string        `json:"clientName"`
+	Action     SyncLogAction `json:"action"`
+}
+
+const MaxSyncOriginHashes = 96
+
 // SyncLogRepository defines the data access interface for sync logs
 // SyncLogRepository 定义同步日志的数据访问接口
 type SyncLogRepository interface {
@@ -92,6 +102,10 @@ type SyncLogRepository interface {
 	// List retrieves sync logs for a user with filtering and pagination
 	// List 按条件分页查询用户的同步日志
 	List(ctx context.Context, uid int64, logType, action string, page, pageSize int) ([]*SyncLog, int64, error)
+
+	// LatestOrigins looks up successful changes within a single vault and resource type.
+	// LatestOrigins 只查询指定笔记库和资源类型内的成功变更。
+	LatestOrigins(ctx context.Context, uid, vaultID int64, kind SyncLogType, hashes []string) ([]SyncOrigin, error)
 
 	// CleanupByTime removes sync logs older than the given timestamp for a specific user
 	// CleanupByTime 清理指定用户在指定时间戳之前的同步日志
