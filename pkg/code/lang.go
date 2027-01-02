@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"sync"
 )
 
 // lang type, used to store English and Chinese text
@@ -15,20 +16,21 @@ type lang struct {
 
 // Default language is English // 默认语言为英文
 var lng = "en"
+var langMu sync.RWMutex
 
 const FALLBACK_LNG = "en"
 
 // GetMessage method returns the corresponding message according to the passed language
 // GetMessage 方法根据传入的语言返回相应的消息
 func (l lang) GetMessage() string {
-	return l.GetMessageIn(lng)
+	return l.GetMessageIn(GetGlobalDefaultLang())
 }
 
 // GetMessageIn returns the corresponding message according to the specified language
 // GetMessageIn 根据指定的语言返回相应的消息
 func (l lang) GetMessageIn(language string) string {
 	if language == "" {
-		language = lng
+		language = GetGlobalDefaultLang()
 	}
 	if language == "" {
 		language = FALLBACK_LNG
@@ -88,6 +90,8 @@ func SetGlobalDefaultLang(language string) error {
 	}
 	// If the language is valid, set the global language
 	// 如果语言有效，设置全局语言
+	langMu.Lock()
+	defer langMu.Unlock()
 	if isValidLang {
 		lng = language
 		return nil
@@ -101,5 +105,7 @@ func SetGlobalDefaultLang(language string) error {
 // GetGlobalDefaultLang gets the global default language
 // 设置全局默认语言
 func GetGlobalDefaultLang() string {
+	langMu.RLock()
+	defer langMu.RUnlock()
 	return lng
 }

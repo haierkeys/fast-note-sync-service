@@ -82,6 +82,24 @@ func (r *noteRepository) ListByIDs(ctx context.Context, ids []int64, uid int64) 
 	return res, nil
 }
 
+// ListByIDsMeta retrieves note metadata list by ID list without reading disk content files.
+// ListByIDsMeta 根据ID列表获取笔记元数据列表（不读取磁盘正文/快照文件）。
+func (r *noteRepository) ListByIDsMeta(ctx context.Context, ids []int64, uid int64) ([]*domain.Note, error) {
+	if len(ids) == 0 {
+		return []*domain.Note{}, nil
+	}
+	u := r.note(uid).Note
+	ms, err := u.WithContext(ctx).Where(u.ID.In(ids...)).Find()
+	if err != nil {
+		return nil, err
+	}
+	res := make([]*domain.Note, 0, len(ms))
+	for _, m := range ms {
+		res = append(res, r.toDomainMeta(m))
+	}
+	return res, nil
+}
+
 // EnsureFTSIndex ensures FTS index exists (public method, can be called manually)
 // EnsureFTSIndex 确保 FTS 索引存在（公开方法，可手动调用）
 func (r *noteRepository) EnsureFTSIndex(ctx context.Context, uid int64) error {
@@ -269,6 +287,17 @@ func (r *noteRepository) GetByID(ctx context.Context, id, uid int64) (*domain.No
 	return r.toDomain(m, uid)
 }
 
+// GetMetaByID retrieves note metadata by ID without loading content from disk.
+// GetMetaByID 根据ID获取笔记元数据（不读取磁盘正文/快照文件）。
+func (r *noteRepository) GetMetaByID(ctx context.Context, id, uid int64) (*domain.Note, error) {
+	u := r.note(uid).Note
+	m, err := u.WithContext(ctx).Where(u.ID.Eq(id)).First()
+	if err != nil {
+		return nil, err
+	}
+	return r.toDomainMeta(m), nil
+}
+
 // GetByPathHash retrieves note by path hash (excluding deleted)
 // GetByPathHash 根据路径哈希获取笔记（排除已删除）
 func (r *noteRepository) GetByPathHash(ctx context.Context, pathHash string, vaultID, uid int64) (*domain.Note, error) {
@@ -282,6 +311,24 @@ func (r *noteRepository) GetByPathHash(ctx context.Context, pathHash string, vau
 		return nil, err
 	}
 	return r.toDomain(m, uid)
+}
+
+// GetMetaByPathHash retrieves note metadata by path hash without loading content from disk.
+// GetMetaByPathHash 根据路径哈希获取笔记元数据（不读取磁盘正文/快照文件；includeDeleted 为 true 时包含已删除）。
+func (r *noteRepository) GetMetaByPathHash(ctx context.Context, pathHash string, vaultID, uid int64, includeDeleted bool) (*domain.Note, error) {
+	u := r.note(uid).Note
+	q := u.WithContext(ctx).Where(
+		u.VaultID.Eq(vaultID),
+		u.PathHash.Eq(pathHash),
+	)
+	if !includeDeleted {
+		q = q.Where(u.Action.Neq("delete"))
+	}
+	m, err := q.First()
+	if err != nil {
+		return nil, err
+	}
+	return r.toDomainMeta(m), nil
 }
 
 // GetByPathHashIncludeRecycle retrieves note by path hash (optionally including recycle bin)
@@ -356,150 +403,68 @@ func (r *noteRepository) GetByPath(ctx context.Context, path string, vaultID, ui
 	return r.toDomain(m, uid)
 }
 
-// Create creates a note
-// Create 创建笔记
 func (r *noteRepository) Create(ctx context.Context, note *domain.Note, uid int64) (*domain.Note, error) {
-	var result *domain.Note
-	var createErr error
-
-	err := r.dao.ExecuteWrite(ctx, uid, r, func(db *gorm.DB) error {
-		u := r.note(uid).Note
-		m := r.toModel(note)
-
-		m.UpdatedTimestamp = timex.Now().UnixMilli()
-		m.CreatedAt = timex.Now()
-		m.UpdatedAt = timex.Now()
-
-		content := m.Content
-		m.Content = ""             // Do not store content in database // 不在数据库存储内容
-		m.ContentLastSnapshot = "" // Do not store snapshot in database // 不在数据库存储快照
-		if m.Rev <= 0 {
-			m.Rev = 1 // first revision of a brand new note // 新笔记的初始版本号
-		}
-
-		createErr = u.WithContext(ctx).Create(m)
-		if createErr != nil {
-			return createErr
-		}
-
-		// Save content to file
-		// 保存内容到文件
-		folder := r.dao.GetNoteFolderPath(uid, m.ID)
-		if err := r.dao.SaveContentToFile(folder, "content.txt", content); err != nil {
-			return err
-		}
-
-		// 更新 FTS 索引
-		r.upsertFTS(m, content, uid)
-
-		noteRes, err := r.toDomain(m, uid)
-		if err != nil {
-			return err
-		}
-		result = noteRes
-
-		result.Content = content
-		return nil
-	})
-
-	if err != nil {
-		return nil, err
-	}
-	return result, createErr
+	return r.save(ctx, nil, note, uid, true)
 }
 
-// Update updates a note
-// Update 更新笔记
 func (r *noteRepository) Update(ctx context.Context, note *domain.Note, uid int64, expectedRev ...int64) (*domain.Note, error) {
+	return r.save(ctx, nil, note, uid, false, expectedRev...)
+}
+
+func (r *noteRepository) Rename(ctx context.Context, source, target *domain.Note, uid int64) (*domain.Note, error) {
+	return r.save(ctx, source, target, uid, target.ID == 0)
+}
+
+func (r *noteRepository) save(ctx context.Context, source, note *domain.Note, uid int64, create bool, expectedRev ...int64) (*domain.Note, error) {
 	var result *domain.Note
-	var updateErr error
-
-	conditional := len(expectedRev) > 0
-
-	err := r.dao.ExecuteWrite(ctx, uid, r, func(db *gorm.DB) error {
+	err := r.dao.ExecuteWriteWithRetry(ctx, uid, r, func(db *gorm.DB) error {
+		r.note(uid) // Ensure the schema is ready before starting a transaction.
+		now := timex.Now()
 		m := r.toModel(note)
-
-		m.UpdatedTimestamp = timex.Now().UnixMilli()
-		m.UpdatedAt = timex.Now()
-
-		content := m.Content
-		m.Content = "" // Do not update content in database // 不在数据库更新内容
-
-		// Optimistic concurrency: the revision bump and (in conditional mode) the
-		// revision comparison are part of the same UPDATE statement, so the check and
-		// the write cannot be interleaved by another writer — no read-then-write window.
-		// rev is always advanced with the SQL expression rev + 1 (never a computed
-		// literal), so concurrent writers cannot produce the same revision value.
-		// 乐观并发：版本自增与（条件模式下的）版本比较都在同一条 UPDATE 语句内完成，
-		// 不存在“先读后写”的窗口；rev 始终用 SQL 表达式 rev + 1 递增，避免并发写入产生相同版本号。
-		q := db.Model(&model.Note{}).Where("id = ?", m.ID)
-		if conditional {
-			q = q.Where("rev = ?", expectedRev[0])
+		m.UpdatedAt = now
+		m.UpdatedTimestamp = now.UnixMilli()
+		if create {
+			m.CreatedAt = now
 		}
-		res := q.Updates(map[string]interface{}{
-			"vault_id":          m.VaultID,
-			"action":            m.Action,
-			"rename":            m.Rename,
-			"fid":               m.FID,
-			"path":              m.Path,
-			"path_hash":         m.PathHash,
-			"content":           m.Content,
-			"content_hash":      m.ContentHash,
-			"client_name":       m.ClientName,
-			"client_type":       m.ClientType,
-			"client_version":    m.ClientVersion,
-			"size":              m.Size,
-			"ctime":             m.Ctime,
-			"mtime":             m.Mtime,
-			"version":           m.Version,
-			"rev":               gorm.Expr("rev + 1"),
-			"updated_at":        m.UpdatedAt,
-			"updated_timestamp": m.UpdatedTimestamp,
-		})
-		if res.Error != nil {
-			return res.Error
-		}
-		if res.RowsAffected == 0 {
-			// Nothing was written: no content file, no FTS document, no history entry.
-			// 未写入任何数据：内容文件、FTS 索引与历史记录均保持不变。
-			if conditional {
-				return domain.ErrNoteRevisionConflict
+		m.Content = ""
+		m.ContentLastSnapshot = ""
+
+		err := r.dao.writeResource(db, func(tx *gorm.DB, w *resourceWrite) error {
+			if source != nil {
+				client := map[string]any{
+					"client_type":    source.ClientType,
+					"client_name":    source.ClientName,
+					"client_version": source.ClientVersion, "rev": gorm.Expr("rev + 1"),
+				}
+				if err := retireSource(tx, &model.Note{}, source.ID, m.VaultID, now, client); err != nil {
+					return err
+				}
 			}
-			return gorm.ErrRecordNotFound
-		}
-
-		// Read back the authoritative revision (rev + 1 as computed by the database).
-		// 回读数据库实际写入的版本号。
-		var rev int64
-		if err := db.Model(&model.Note{}).Where("id = ?", m.ID).Pluck("rev", &rev).Error; err != nil {
+			if err := r.installNote(tx, w, uid, m, note.Content, create, source != nil, expectedRev...); err != nil {
+				return err
+			}
+			var err error
+			result, err = r.toDomain(m, uid)
 			return err
-		}
-		m.Rev = rev
-
-		// Save content to file
-		// 保存内容到文件
-		folder := r.dao.GetNoteFolderPath(uid, m.ID)
-		if err := r.dao.SaveContentToFile(folder, "content.txt", content); err != nil {
-			return err
-		}
-
-		// 更新 FTS 索引
-		r.upsertFTS(m, content, uid)
-
-		noteRes, err := r.toDomain(m, uid)
+		})
 		if err != nil {
 			return err
 		}
-		result = noteRes
+		if source != nil {
+			source.UpdatedTimestamp = m.UpdatedTimestamp
+			tombstone := r.toModel(source)
+			tombstone.Action = string(domain.NoteActionDelete)
+			tombstone.Rename = 1
+			r.upsertFTS(tombstone, source.Content, uid)
+		}
+		r.upsertFTS(m, note.Content, uid)
 
-		result.Content = content
 		return nil
 	})
-
 	if err != nil {
 		return nil, err
 	}
-	return result, updateErr
+	return result, nil
 }
 
 // UpdateDelete updates note to deleted status
@@ -696,9 +661,9 @@ func (r *noteRepository) DeletePhysicalByTimeAll(ctx context.Context, timestamp 
 	return nil
 }
 
-// List retrieves note list by page
-// List 分页获取笔记列表
-func (r *noteRepository) List(ctx context.Context, vaultID int64, page, pageSize int, uid int64, keyword string, isRecycle bool, searchMode string, searchContent bool, sortBy string, sortOrder string, paths []string) ([]*domain.Note, error) {
+// listModels runs the shared List query and returns raw *model.Note records.
+// listModels 执行 List/ListMeta 共享的数据库/FTS 查询，返回原始 *model.Note 列表。
+func (r *noteRepository) listModels(ctx context.Context, vaultID int64, page, pageSize int, uid int64, keyword string, isRecycle bool, searchMode string, searchContent bool, sortBy string, sortOrder string, paths []string) ([]*model.Note, error) {
 	u := r.note(uid).Note
 	q := u.WithContext(ctx).Where(
 		u.VaultID.Eq(vaultID),
@@ -716,12 +681,16 @@ func (r *noteRepository) List(ctx context.Context, vaultID int64, page, pageSize
 	var modelList []*model.Note
 	var err error
 
+	applyPage := func(db *gorm.DB) *gorm.DB {
+		if pageSize > 0 {
+			return db.Limit(pageSize).Offset(app.GetPageOffset(page, pageSize))
+		}
+		return db
+	}
+
 	if len(paths) > 0 {
 		// 精确路径列表查询（分享筛选模式），忽略 keyword
-		err = q.UnderlyingDB().Where("path IN ?", paths).
-			Order(orderClause).
-			Limit(pageSize).
-			Offset(app.GetPageOffset(page, pageSize)).
+		err = applyPage(q.UnderlyingDB().Where("path IN ?", paths).Order(orderClause)).
 			Find(&modelList).Error
 	} else if keyword != "" {
 		// 内容搜索模式：使用 Bleve 全文搜索
@@ -729,13 +698,19 @@ func (r *noteRepository) List(ctx context.Context, vaultID int64, page, pageSize
 			// 确保 FTS 索引存在
 			_ = r.EnsureFTSIndex(ctx, uid)
 
-			noteIDs, ftsErr := r.searchFTS(uid, vaultID, keyword, isRecycle, sortBy, sortOrder, pageSize, app.GetPageOffset(page, pageSize))
+			ftsLimit := pageSize
+			ftsOffset := app.GetPageOffset(page, pageSize)
+			if ftsLimit <= 0 {
+				ftsLimit = 10000
+				ftsOffset = 0
+			}
+			noteIDs, ftsErr := r.searchFTS(uid, vaultID, keyword, isRecycle, sortBy, sortOrder, ftsLimit, ftsOffset)
 			if ftsErr != nil {
 				return nil, ftsErr
 			}
 
 			if len(noteIDs) == 0 {
-				return []*domain.Note{}, nil
+				return []*model.Note{}, nil
 			}
 
 			// 根据 FTS 返回的 ID 查询完整笔记，保持 FTS 返回的顺序
@@ -743,22 +718,29 @@ func (r *noteRepository) List(ctx context.Context, vaultID int64, page, pageSize
 		} else {
 			// 路径搜索：使用 LIKE
 			key := "%" + keyword + "%"
-			err = q.UnderlyingDB().Where("path LIKE ?", key).
-				Order(orderClause).
-				Limit(pageSize).
-				Offset(app.GetPageOffset(page, pageSize)).
+			err = applyPage(q.UnderlyingDB().Where("path LIKE ?", key).Order(orderClause)).
 				Find(&modelList).Error
 		}
 	} else {
-		err = q.UnderlyingDB().
-			Order(orderClause).
-			Limit(pageSize).
-			Offset(app.GetPageOffset(page, pageSize)).
+		err = applyPage(q.UnderlyingDB().Order(orderClause)).
 			Find(&modelList).Error
 	}
 
 	if err != nil {
 		return nil, err
+	}
+	return modelList, nil
+}
+
+// List retrieves note list by page
+// List 分页获取笔记列表
+func (r *noteRepository) List(ctx context.Context, vaultID int64, page, pageSize int, uid int64, keyword string, isRecycle bool, searchMode string, searchContent bool, sortBy string, sortOrder string, paths []string) ([]*domain.Note, error) {
+	modelList, err := r.listModels(ctx, vaultID, page, pageSize, uid, keyword, isRecycle, searchMode, searchContent, sortBy, sortOrder, paths)
+	if err != nil {
+		return nil, err
+	}
+	if len(modelList) == 0 {
+		return []*domain.Note{}, nil
 	}
 
 	var list []*domain.Note
@@ -768,7 +750,20 @@ func (r *noteRepository) List(ctx context.Context, vaultID int64, page, pageSize
 			return nil, err
 		}
 		list = append(list, note)
+	}
+	return list, nil
+}
 
+// ListMeta retrieves note metadata list by page without reading disk content files.
+// ListMeta 分页获取笔记元数据列表（不读取磁盘正文/快照文件）。
+func (r *noteRepository) ListMeta(ctx context.Context, vaultID int64, page, pageSize int, uid int64, keyword string, isRecycle bool, searchMode string, searchContent bool, sortBy string, sortOrder string) ([]*domain.Note, error) {
+	modelList, err := r.listModels(ctx, vaultID, page, pageSize, uid, keyword, isRecycle, searchMode, searchContent, sortBy, sortOrder, nil)
+	if err != nil {
+		return nil, err
+	}
+	list := make([]*domain.Note, 0, len(modelList))
+	for _, m := range modelList {
+		list = append(list, r.toDomainMeta(m))
 	}
 	return list, nil
 }
@@ -816,6 +811,29 @@ func (r *noteRepository) ListByPathPrefix(ctx context.Context, pathPrefix string
 			return nil, err
 		}
 		res = append(res, note)
+	}
+	return res, nil
+}
+
+// ListByPathPrefixMeta retrieves note metadata list by path prefix without reading disk content files.
+// ListByPathPrefixMeta 根据路径前缀获取笔记元数据列表（不读取磁盘正文/快照文件）。
+func (r *noteRepository) ListByPathPrefixMeta(ctx context.Context, pathPrefix string, vaultID, uid int64) ([]*domain.Note, error) {
+	u := r.note(uid).Note
+	pattern := pathPrefix + "/%"
+	ms, err := u.WithContext(ctx).Where(
+		u.VaultID.Eq(vaultID),
+		u.Path.Like(pattern),
+		u.Action.Neq("delete"),
+	).Find()
+	if err != nil {
+		return nil, err
+	}
+	res := make([]*domain.Note, 0, len(ms))
+	for _, m := range ms {
+		if !isPathWithinPrefix(m.Path, pathPrefix) {
+			continue
+		}
+		res = append(res, r.toDomainMeta(m))
 	}
 	return res, nil
 }
@@ -1026,6 +1044,28 @@ func (r *noteRepository) ListContentUnchanged(ctx context.Context, uid int64) ([
 	return list, nil
 }
 
+// ListContentUnchangedMeta retrieves note metadata list with changed content vs snapshot without reading disk files.
+// ListContentUnchangedMeta 获取内容与快照不一致的笔记元数据列表（不读取磁盘正文/快照文件）。
+func (r *noteRepository) ListContentUnchangedMeta(ctx context.Context, uid int64) ([]*domain.Note, error) {
+	u := r.note(uid).Note
+	var mList []*model.Note
+
+	err := u.WithContext(ctx).UnderlyingDB().Where(
+		"action != ?", "delete",
+	).Where("content_hash != content_last_snapshot_hash").
+		Find(&mList).Error
+
+	if err != nil {
+		return nil, err
+	}
+
+	list := make([]*domain.Note, 0, len(mList))
+	for _, m := range mList {
+		list = append(list, r.toDomainMeta(m))
+	}
+	return list, nil
+}
+
 // CountSizeSum 获取笔记数量和大小总和
 func (r *noteRepository) CountSizeSum(ctx context.Context, vaultID, uid int64) (*domain.CountSizeResult, error) {
 	u := r.note(uid).Note
@@ -1199,7 +1239,7 @@ func (r *noteRepository) RecycleClear(ctx context.Context, path, pathHash string
 // Only updates the folder ID (FID) without touching updated_timestamp
 // Used by SyncResourceFID to avoid polluting incremental sync timestamps
 func (r *noteRepository) UpdateFID(ctx context.Context, id, fid, uid int64) error {
-	return r.dao.ExecuteWrite(ctx, uid, r, func(db *gorm.DB) error {
+	return r.dao.ExecuteWriteWithRetry(ctx, uid, r, func(db *gorm.DB) error {
 		u := r.note(uid).Note
 		_, err := u.WithContext(ctx).Where(u.ID.Eq(id)).UpdateSimple(u.FID.Value(fid))
 		return err

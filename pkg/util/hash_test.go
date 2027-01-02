@@ -48,24 +48,13 @@ func TestHashBytesConsistency(t *testing.T) {
 		// Simulate 20MB data (above 10MB threshold)
 		size := 20 * 1024 * 1024
 		data := make([]byte, size)
-		// Fill first 5MB with 1
-		for i := 0; i < 5*1024*1024; i++ {
-			data[i] = 1
+		// Three slices of zeros still hash to zero. The middle byte must be sampled.
+		if got := EncodeHash32Bytes(data); got != "0" {
+			t.Fatalf("zero buffer hash = %s", got)
 		}
-		// Fill middle 10MB with 3 (should be ignored)
-		for i := 5 * 1024 * 1024; i < 15*1024*1024; i++ {
-			data[i] = 3
-		}
-		// Fill last 5MB with 2
-		for i := 15 * 1024 * 1024; i < size; i++ {
-			data[i] = 2
-		}
-
-		// Calculate expected hash for 5MB of 1s followed by 5MB of 2s
-		// (Same logic as EncodeHash32Bytes does now)
-		got := EncodeHash32Bytes(data)
-		if got == "" {
-			t.Errorf("EncodeHash32Bytes(20MB) returned empty string")
+		data[size/2] = 1
+		if got := EncodeHash32Bytes(data); got == "0" {
+			t.Fatal("content change in middle sample was ignored")
 		}
 	})
 }

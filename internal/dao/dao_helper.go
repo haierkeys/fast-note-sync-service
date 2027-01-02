@@ -32,14 +32,41 @@ func (d *Dao) GetNoteHistoryFolderPath(uid int64, historyID int64) string {
 	return filepath.Join("storage", "vault", fmt.Sprintf("u_%d", uid), "history", fmt.Sprintf("h_%d", historyID))
 }
 
-// saveContentToFile saves content to a file
-// saveContentToFile 保存内容到文件
+// SaveContentToFile atomically saves content to a file using a same-directory temp file + os.Rename.
+// SaveContentToFile 通过同目录临时文件 + os.Rename 原子保存内容到文件，避免崩溃截断。
 func (d *Dao) SaveContentToFile(folderPath string, fileName string, content string) error {
 	if err := os.MkdirAll(folderPath, 0755); err != nil {
 		return err
 	}
 	filePath := filepath.Join(folderPath, fileName)
-	return os.WriteFile(filePath, []byte(content), 0644)
+	tmpFile, err := os.CreateTemp(folderPath, fileName+".*.tmp")
+	if err != nil {
+		return err
+	}
+	tmpPath := tmpFile.Name()
+	cleanup := true
+	defer func() {
+		if cleanup {
+			_ = os.Remove(tmpPath)
+		}
+	}()
+
+	if _, err := tmpFile.WriteString(content); err != nil {
+		_ = tmpFile.Close()
+		return err
+	}
+	if err := tmpFile.Chmod(0644); err != nil {
+		_ = tmpFile.Close()
+		return err
+	}
+	if err := tmpFile.Close(); err != nil {
+		return err
+	}
+	if err := os.Rename(tmpPath, filePath); err != nil {
+		return err
+	}
+	cleanup = false
+	return nil
 }
 
 // loadContentFromFile loads content from a file

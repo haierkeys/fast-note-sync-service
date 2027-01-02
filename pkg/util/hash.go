@@ -40,15 +40,18 @@ const (
 	// FileHashThreshold defines the size threshold (10MB) above which partial hashing is used
 	// FileHashThreshold 定义触发分段哈希的阈值 (10MB)
 	FileHashThreshold = 10 * 1024 * 1024
-	// FileHashSliceSize defines the size of slices taken from the beginning and end of large files (5MB)
-	// FileHashSliceSize 定义大文件分段哈希时首尾读取的大小 (5MB)
+	// FileHashSliceSize defines the size of slices taken from the beginning, middle and end of large files (5MB)
+	// FileHashSliceSize 定义大文件分段哈希时头中尾读取的大小 (5MB)
 	FileHashSliceSize = 5 * 1024 * 1024
 )
 
-// EncodeHash32Bytes performs 32-bit hash encoding on raw bytes.
-// If the data exceeds 10MB, it only hashes the first 5MB and last 5MB.
-// EncodeHash32Bytes 对原始字节进行 32 位哈希编码。
-// 如果数据超过 10MB，则仅计算前 5MB 和后 5MB 的哈希。
+// FileHashSampleOffsets returns the client-compatible 5 MiB sample offsets
+// for files larger than FileHashThreshold. Overlapping samples are intentional.
+func FileHashSampleOffsets(size int64) [3]int64 {
+	return [3]int64{0, size/2 - FileHashSliceSize/2, size - FileHashSliceSize}
+}
+
+// EncodeHash32Bytes hashes all bytes up to 10 MiB and three samples above it.
 func EncodeHash32Bytes(data []byte) string {
 	size := len(data)
 	var hash int32 = 0
@@ -59,15 +62,16 @@ func EncodeHash32Bytes(data []byte) string {
 			hash = (hash << 5) - hash + int32(b)
 		}
 	} else {
-		// Large data: hash first 5MB + last 5MB // 大数据：哈希前 5MB + 后 5MB
-		// Hash first 5MB
-		for i := 0; i < FileHashSliceSize; i++ {
-			hash = (hash << 5) - hash + int32(data[i])
-		}
-		// Hash last 5MB
-		for i := size - FileHashSliceSize; i < size; i++ {
-			hash = (hash << 5) - hash + int32(data[i])
+		for _, start := range FileHashSampleOffsets(int64(size)) {
+			for _, b := range data[start : start+FileHashSliceSize] {
+				hash = (hash << 5) - hash + int32(b)
+			}
 		}
 	}
 	return strconv.Itoa(int(hash))
+}
+
+// SettingHashMatches handles UTF-16 text and UTF-8 byte hashes from different client generations.
+func SettingHashMatches(stored, content, incoming string) bool {
+	return incoming == stored || (incoming != "" && (incoming == EncodeHash32(content) || incoming == EncodeHash32Bytes([]byte(content))))
 }

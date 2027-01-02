@@ -2,6 +2,25 @@ server:
   # 运行模式: release | debug
   # Running mode: release | debug
   run-mode: release
+  # 是否启用 vNext 条件提交协议（NoteCommit/SettingCommit/FileCommit/FolderCommit 及结构提交）。
+  # 默认 true（平滑过渡模式：新客户端使用条件提交，旧客户端继续兼容工作）。
+  # Enable vNext conditional commit protocol alongside legacy actions (hybrid transition mode).
+  enable-commit-protocol: true
+  # 严格模式：启用后拒绝旧版 WS 笔记写入口（NoteModify/NoteDelete/NoteRename），强制使用 NoteCommit*。
+  # Strict mode: rejects legacy WS NoteModify/NoteDelete/NoteRename when enabled.
+  require-note-commit: false
+  # 严格模式：启用后拒绝旧版 WS 配置/附件/目录写入口，强制使用对应 *Commit* 动作。
+  # Strict mode: rejects legacy WS setting/file/folder write actions when enabled.
+  require-resource-commit: false
+  # 最低客户端版本门禁（如 "3.3.0"），留空不限制。低于该版本的同步插件将在写入/同步前被拒绝。
+  # Minimum allowed sync plugin version (e.g. "3.3.0"); empty disables version gate.
+  min-client-version: ""
+  # 最低 WS 协议版本门禁（如 3），0 表示不限制。
+  # Minimum allowed WS handshake protocol version (pv, e.g. 3); 0 disables protocol gate.
+  min-protocol-version: 0
+  # 操作回执保留时长（用于幂等重放与清理，如 "30d"）。
+  # Retention duration for committed operation receipts (e.g. "30d").
+  operation-receipt-retention-time: "30d"
   # HTTP 端口 (默认 :9000)。格式为 :port 或 IP:port
   # HTTP Port (default :9000). Format: :port or IP:port
   http-port: ":9000"

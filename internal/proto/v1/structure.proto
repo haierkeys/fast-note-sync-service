@@ -1,0 +1,13 @@
+syntax = "proto3";
+package proto.v1;
+option go_package = "github.com/haierkeys/fast-note-sync-service/internal/proto/v1;v1";
+
+message StructureCommitRequest {
+    string vault = 1;
+    string path = 2;
+    string oldPath = 3;
+    string baseHash = 4;
+    string context = 5;
+    string clientOpId = 6;
+    string targetBaseHash = 7;
+}

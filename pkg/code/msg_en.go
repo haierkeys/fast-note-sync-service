@@ -24,6 +24,7 @@ var en_messages = map[int]string{
 	313: "Auth token Browser (UA) restricted",
 	314: "Auth token Client restricted",
 	315: "Auth token Scope restricted",
+	316: "Client version is too old, please upgrade the plugin",
 
 	// --- User Related (400-419) ---
 	400: "User registration failed",

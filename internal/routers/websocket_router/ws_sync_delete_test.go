@@ -113,7 +113,7 @@ func TestSyncDelete_IdempotentDoesNotBroadcast(t *testing.T) {
 				testApp.Config().App.SyncDownChunkNum = 1
 				c, originMessages := newSyncDeletePeer(t, testApp)
 				other, otherMessages := newSyncDeletePeer(t, testApp)
-				c.UserClients = pkgapp.ConnStorage{nil: other}
+				c.Server.AddUserClient(other)
 				exists := state == "live" || state == "unchanged-after-check"
 				unchanged := state == "unchanged-after-check"
 
@@ -188,9 +188,9 @@ func TestSyncDelete_IdempotentDoesNotBroadcast(t *testing.T) {
 					require.Equal(t, float64(0), counts[name], name)
 				}
 				syncContext := "delete-" + kind + "-" + state
-				entry, ok := syncDownloadGet(syncContext, kind)
+				entry, ok := syncDownloadGet(1, syncContext, kind)
 				require.True(t, ok, "必须保留分页队列")
-				t.Cleanup(func() { syncDownloadDelete(syncContext, kind) })
+				t.Cleanup(func() { syncDownloadDelete(1, syncContext, kind) })
 				require.Len(t, entry.MessageQueue, 2)
 				require.Equal(t, deleteAction, entry.MessageQueue[0].Action)
 				require.Zero(t, entry.SentPage, "等待 SyncPageAck 后才发送")
@@ -215,7 +215,7 @@ func TestSyncDelete_IdempotentDoesNotBroadcast(t *testing.T) {
 					deletion := syncDeleteMessage(t, originMessages, string(deleteAction))
 					require.Equal(t, hash, deletion["data"].(map[string]any)["pathHash"])
 				}
-				_, ok = syncDownloadGet(syncContext, kind)
+				_, ok = syncDownloadGet(1, syncContext, kind)
 				require.False(t, ok, "末页发送后应清除分页缓存")
 
 				if state == "live" {
@@ -254,7 +254,7 @@ func TestSyncDelete_FolderAndSetting_IdempotentDoesNotBroadcast(t *testing.T) {
 				testApp.Config().App.SyncDownChunkNum = 1
 				c, originMessages := newSyncDeletePeer(t, testApp)
 				other, otherMessages := newSyncDeletePeer(t, testApp)
-				c.UserClients = pkgapp.ConnStorage{nil: other}
+				c.Server.AddUserClient(other)
 				exists := state == "live" || state == "unchanged-after-check"
 				unchanged := state == "unchanged-after-check"
 
@@ -339,9 +339,9 @@ func TestSyncDelete_FolderAndSetting_IdempotentDoesNotBroadcast(t *testing.T) {
 					require.Equal(t, float64(0), counts["needSyncMtimeCount"])
 				}
 				syncContext := "delete-" + kind + "-" + state
-				entry, ok := syncDownloadGet(syncContext, kind)
+				entry, ok := syncDownloadGet(1, syncContext, kind)
 				require.True(t, ok, "必须保留分页队列")
-				t.Cleanup(func() { syncDownloadDelete(syncContext, kind) })
+				t.Cleanup(func() { syncDownloadDelete(1, syncContext, kind) })
 				require.Len(t, entry.MessageQueue, 2)
 				require.Equal(t, deleteAction, entry.MessageQueue[0].Action)
 				require.Zero(t, entry.SentPage, "等待 SyncPageAck 后才发送")
@@ -359,7 +359,7 @@ func TestSyncDelete_FolderAndSetting_IdempotentDoesNotBroadcast(t *testing.T) {
 					deletion := syncDeleteMessage(t, originMessages, string(deleteAction))
 					require.Equal(t, hash, deletion["data"].(map[string]any)["pathHash"])
 				}
-				_, ok = syncDownloadGet(syncContext, kind)
+				_, ok = syncDownloadGet(1, syncContext, kind)
 				require.False(t, ok, "末页发送后应清除分页缓存")
 
 				if state == "live" {
@@ -402,7 +402,7 @@ func TestSingleDelete_IdempotentAckOnly(t *testing.T) {
 				})
 				c, originMessages := newSyncDeletePeer(t, testApp)
 				other, otherMessages := newSyncDeletePeer(t, testApp)
-				c.UserClients = pkgapp.ConnStorage{nil: other}
+				c.Server.AddUserClient(other)
 
 				ackAction, broadcastAction := NoteDeleteAck, NoteSyncDelete
 				switch kind {

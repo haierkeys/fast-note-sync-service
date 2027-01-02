@@ -140,6 +140,12 @@ func registerAPIRoutes(r *gin.Engine, appContainer *app.App, wss *pkgapp.Websock
 			auth.GET("/folder/files", folderHandler.ListFiles)
 			auth.GET("/folder/tree", folderHandler.Tree)
 
+			mirror := api_router.NewHandlerWithWSS(appContainer, wss)
+			for _, kind := range []string{"note", "file", "folder"} {
+				auth.GET("/"+kind+"/mirror", mirror.Mirror(kind))
+				auth.POST("/"+kind+"/mirror", mirror.Mirror(kind))
+			}
+
 			// Note edit operations
 			auth.PATCH("/note/frontmatter", noteHandler.PatchFrontmatter)
 			auth.POST("/note/append", noteHandler.Append)
