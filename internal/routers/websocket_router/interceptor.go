@@ -216,6 +216,18 @@ func triggerRePush(c *pkgapp.WebsocketClient, msg *pkgapp.WebSocketMessage, func
 	if rePushAction == "" {
 		return
 	}
+	var readPerm string
+	switch function {
+	case "note_w":
+		readPerm = "note_r"
+	case "file_w":
+		readPerm = "file_r"
+	case "config_w":
+		readPerm = "config_r"
+	}
+	if readPerm != "" && !pkgapp.VerifyPermissions(c.Scope, "ws", c.ClientType(), readPerm) {
+		return
+	}
 	if h, ok := c.Server.GetHandler(rePushAction); ok {
 		logger.Info("WS Trigger RePush on permission denied",
 			zap.String("action", rePushAction),

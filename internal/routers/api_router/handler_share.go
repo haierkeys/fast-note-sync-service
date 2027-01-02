@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"os"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/haierkeys/fast-note-sync-service/internal/routers/websocket_router"
@@ -44,6 +45,18 @@ func NewShareHandler(app *app.App, wss *pkgapp.WebsocketServer) *ShareHandler {
 // @Param params body dto.ShareCreateRequest true "Share Parameters"
 // @Success 200 {object} pkgapp.Res{data=dto.ShareCreateResponse} "Success"
 // @Router /api/share [post]
+func hasShareScopePerm(c *gin.Context, perm string) bool {
+	scope := c.GetString("scope")
+	if scope == "" {
+		return true
+	}
+	clientType := c.GetHeader("x-client")
+	if clientType == "" {
+		clientType = c.Query("client")
+	}
+	return pkgapp.VerifyPermissions(scope, "rest", clientType, perm)
+}
+
 func (h *ShareHandler) Create(c *gin.Context) {
 	response := pkgapp.NewResponse(c)
 	params := &dto.ShareCreateRequest{}
@@ -58,6 +71,11 @@ func (h *ShareHandler) Create(c *gin.Context) {
 
 	uid := pkgapp.GetUID(c)
 	ctx := c.Request.Context()
+
+	if !strings.HasSuffix(strings.ToLower(params.Path), ".md") && !hasShareScopePerm(c, "file_w") {
+		response.ToResponse(code.ErrorAuthTokenScopeRestricted.WithDetails("Permission denied: file_w required to share attachment"))
+		return
+	}
 
 	// Call service layer to generate Token (automatically identify type and resolve associated resources)
 	// 调用服务层生成 Token (自动识别类型及解析关联资源)
@@ -214,13 +232,6 @@ func (h *ShareHandler) Query(c *gin.Context) {
 		return
 	}
 
-	// Generate Token again (since it's not stored in DB, we use the SID encryption scheme)
-	token, err := h.App.TokenManager.ShareGenerate(share.ID, uid, share.Resources)
-	if err != nil {
-		response.ToResponse(code.Failed.WithDetails(err.Error()))
-		return
-	}
-
 	// Determine main ID and type for response
 	var mainID int64
 	var mainType string
@@ -230,6 +241,18 @@ func (h *ShareHandler) Query(c *gin.Context) {
 	} else if ids, ok := share.Resources["file"]; ok && len(ids) > 0 {
 		mainID, _ = strconv.ParseInt(ids[0], 10, 64)
 		mainType = "file"
+	}
+
+	if mainType == "file" && !hasShareScopePerm(c, "file_r") {
+		response.ToResponse(code.ErrorAuthTokenScopeRestricted.WithDetails("Permission denied: file_r required to query attachment share"))
+		return
+	}
+
+	// Generate Token again (since it's not stored in DB, we use the SID encryption scheme)
+	token, err := h.App.TokenManager.ShareGenerate(share.ID, uid, share.Resources)
+	if err != nil {
+		response.ToResponse(code.Failed.WithDetails(err.Error()))
+		return
 	}
 
 	response.ToResponse(code.Success.WithData(&dto.ShareCreateResponse{
@@ -415,6 +438,20 @@ func (h *ShareHandler) List(c *gin.Context) {
 	if err != nil {
 		response.ToResponse(code.Failed.WithDetails(err.Error()))
 		return
+	}
+
+	if !hasShareScopePerm(c, "file_r") {
+		filtered := make([]*dto.ShareListItem, 0, len(items))
+		for _, item := range items {
+			if len(item.Resources["note"]) == 0 && len(item.Resources["file"]) > 0 {
+				continue
+			}
+			filtered = append(filtered, item)
+		}
+		if len(filtered) != len(items) {
+			count = len(filtered)
+		}
+		items = filtered
 	}
 
 	baseUrl := h.getShareBaseUrl(c)

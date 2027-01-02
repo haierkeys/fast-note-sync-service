@@ -105,7 +105,7 @@ func NewRouter(frontendFiles embed.FS, appContainer *app.App, uni *ut.UniversalT
 	initWebSocketRoutes(wss, appContainer)
 
 	r := newRouterEngine(cfg.Server.TrustedProxies, appContainer.Logger())
-	r.Use(middleware.Proxy(cfg.Server.TrustedProxies))
+	r.Use(middleware.ProxyWithConfig(cfg.Server.TrustedProxies, func() bool { return appContainer.Config().Cloudflare.Enabled }))
 	r.Use(middleware.Cors(cfg.Server.CORSAllowedOrigins, cfg.Server.ExtApiUrl))
 	if len(cfg.Server.CustomResponseHeaders) > 0 {
 		r.Use(middleware.CustomHeaders(cfg.Server.CustomResponseHeaders))
@@ -143,7 +143,7 @@ func NewRouter(frontendFiles embed.FS, appContainer *app.App, uni *ut.UniversalT
 func NewWebGuiRouter(frontendFiles embed.FS, appContainer *app.App) *gin.Engine {
 	cfg := appContainer.Config()
 	r := newRouterEngine(cfg.Server.TrustedProxies, appContainer.Logger())
-	r.Use(middleware.Proxy(cfg.Server.TrustedProxies))
+	r.Use(middleware.ProxyWithConfig(cfg.Server.TrustedProxies, func() bool { return appContainer.Config().Cloudflare.Enabled }))
 	r.Use(middleware.Cors(cfg.Server.CORSAllowedOrigins, cfg.Server.ExtApiUrl))
 	if len(cfg.Server.CustomResponseHeaders) > 0 {
 		r.Use(middleware.CustomHeaders(cfg.Server.CustomResponseHeaders))
@@ -160,7 +160,7 @@ func NewWebGuiRouter(frontendFiles embed.FS, appContainer *app.App) *gin.Engine 
 func NewShareRouter(frontendFiles embed.FS, appContainer *app.App) *gin.Engine {
 	cfg := appContainer.Config()
 	r := newRouterEngine(cfg.Server.TrustedProxies, appContainer.Logger())
-	r.Use(middleware.Proxy(cfg.Server.TrustedProxies))
+	r.Use(middleware.ProxyWithConfig(cfg.Server.TrustedProxies, func() bool { return appContainer.Config().Cloudflare.Enabled }))
 	r.Use(middleware.Cors(cfg.Server.CORSAllowedOrigins, cfg.Server.ExtApiUrl))
 	if len(cfg.Server.CustomResponseHeaders) > 0 {
 		r.Use(middleware.CustomHeaders(cfg.Server.CustomResponseHeaders))

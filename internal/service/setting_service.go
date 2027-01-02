@@ -589,15 +589,9 @@ func (s *settingService) CleanDuplicateSettings(ctx context.Context, uid int64, 
 			continue
 		}
 
-		// Retention rules:
-		// 1. Prioritize retaining records with Action != delete
-		// 2. If multiple active records exist, keep the one with the largest (latest) UpdatedTimestamp
-		// 3. If timestamps are identical, keep the record with the largest ID
-		// 保留规则：
-		// 1. 优先保留 Action != delete 的记录
-		// 2. 如果有多个活跃记录，保留 UpdatedTimestamp 最大（最新）的一条
-		// 3. 如果时间戳一致，保留 ID 最大的记录
-
+		// Retention rules: strictly keep the single latest record (UpdatedTimestamp DESC, ID DESC),
+		// so newer soft-delete tombstones are never deleted in favor of older active rows.
+		// 保留规则：严格按 UpdatedTimestamp DESC, ID DESC 保留最新记录，防止较新的软删墓碑被清理导致旧配置复活
 		var bestSetting *domain.Setting
 		for _, s_ := range list {
 			if bestSetting == nil {
@@ -605,19 +599,8 @@ func (s *settingService) CleanDuplicateSettings(ctx context.Context, uid int64, 
 				continue
 			}
 
-			// 比较逻辑
-			isBetter := false
-			if s_.Action != domain.SettingActionDelete && bestSetting.Action == domain.SettingActionDelete {
-				isBetter = true
-			} else if s_.Action == bestSetting.Action {
-				if s_.UpdatedTimestamp > bestSetting.UpdatedTimestamp {
-					isBetter = true
-				} else if s_.UpdatedTimestamp == bestSetting.UpdatedTimestamp && s_.ID > bestSetting.ID {
-					isBetter = true
-				}
-			}
-
-			if isBetter {
+			if s_.UpdatedTimestamp > bestSetting.UpdatedTimestamp ||
+				(s_.UpdatedTimestamp == bestSetting.UpdatedTimestamp && s_.ID > bestSetting.ID) {
 				bestSetting = s_
 			}
 		}

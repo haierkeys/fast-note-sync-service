@@ -1109,11 +1109,7 @@ func (s *fileService) CleanDuplicateFiles(ctx context.Context, uid int64, vaultI
 			continue
 		}
 
-		// 保留规则：
-		// 1. 优先保留 Action != delete 的记录
-		// 2. 如果有多个活跃记录，保留 UpdatedTimestamp 最大（最新）的一条
-		// 3. 如果时间戳一致，保留 ID 最大的记录
-
+		// 保留规则：严格按 UpdatedTimestamp DESC, ID DESC 保留最新记录，防止较新的软删墓碑被清理导致旧附件复活
 		var bestFile *domain.File
 		for _, f := range list {
 			if bestFile == nil {
@@ -1121,19 +1117,8 @@ func (s *fileService) CleanDuplicateFiles(ctx context.Context, uid int64, vaultI
 				continue
 			}
 
-			// 比较逻辑
-			isBetter := false
-			if f.Action != domain.FileActionDelete && bestFile.Action == domain.FileActionDelete {
-				isBetter = true
-			} else if f.Action == bestFile.Action {
-				if f.UpdatedTimestamp > bestFile.UpdatedTimestamp {
-					isBetter = true
-				} else if f.UpdatedTimestamp == bestFile.UpdatedTimestamp && f.ID > bestFile.ID {
-					isBetter = true
-				}
-			}
-
-			if isBetter {
+			if f.UpdatedTimestamp > bestFile.UpdatedTimestamp ||
+				(f.UpdatedTimestamp == bestFile.UpdatedTimestamp && f.ID > bestFile.ID) {
 				bestFile = f
 			}
 		}

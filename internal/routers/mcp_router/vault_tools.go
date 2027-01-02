@@ -113,8 +113,8 @@ func registerVaultTools(srv *mcpsrv.MCPServer, appContainer *app.App) {
 		mcp.WithNumber("id", mcp.Description("Vault ID for update. Omit or 0 to create new vault.")),
 		mcp.WithOutputSchema[mcpVaultMutationOutput](),
 	)
-	srv.AddTool(writeMCPTool(toolCreateUpdateVault, cfg, false, "notes:write"), func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-		if err := checkPermission(ctx, "note_w"); err != nil {
+	srv.AddTool(writeMCPTool(toolCreateUpdateVault, cfg, false), func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		if err := checkPermission(ctx, "config_w"); err != nil {
 			return mcp.NewToolResultError(err.Error()), nil
 		}
 		uid := getUIDFromContext(ctx)
@@ -168,8 +168,8 @@ func registerVaultTools(srv *mcpsrv.MCPServer, appContainer *app.App) {
 		mcp.WithNumber("id", mcp.Required(), mcp.Description("Vault ID")),
 		mcp.WithOutputSchema[mcpVaultMutationOutput](),
 	)
-	srv.AddTool(writeMCPTool(toolDeleteVault, cfg, true, "notes:write"), func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-		if err := checkPermission(ctx, "note_w"); err != nil {
+	srv.AddTool(writeMCPTool(toolDeleteVault, cfg, true), func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		if err := checkPermission(ctx, "config_w"); err != nil {
 			return mcp.NewToolResultError(err.Error()), nil
 		}
 		uid := getUIDFromContext(ctx)
