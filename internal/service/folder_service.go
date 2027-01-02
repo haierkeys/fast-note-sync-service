@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/haierkeys/fast-note-sync-service/pkg/keyedmutex"
 	"sort"
 	"strings"
 	"time"
@@ -40,6 +41,7 @@ type FolderService interface {
 }
 
 type folderService struct {
+	kmu            *keyedmutex.KeyedMutex
 	folderRepo     domain.FolderRepository
 	noteRepo       domain.NoteRepository
 	fileRepo       domain.FileRepository
@@ -56,6 +58,7 @@ type folderService struct {
 
 func NewFolderService(folderRepo domain.FolderRepository, noteRepo domain.NoteRepository, fileRepo domain.FileRepository, vaultSvc VaultService, backupSvc BackupService, gitSyncSvc GitSyncService, syncLogSvc SyncLogService, pool *workerpool.Pool) FolderService {
 	return &folderService{
+		kmu:            keyedmutex.New(),
 		folderRepo:     folderRepo,
 		noteRepo:       noteRepo,
 		fileRepo:       fileRepo,

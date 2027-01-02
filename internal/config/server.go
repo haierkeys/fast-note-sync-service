@@ -3,6 +3,22 @@ package config
 // ServerConfig server configuration
 // ServerConfig 服务器配置
 type ServerConfig struct {
+	// EnableCommitProtocol enables vNext conditional commit actions (NoteCommit, SettingCommit,
+	// FileCommit, FolderCommit, and structural *Delete/*Rename) alongside legacy actions during
+	// transition windows. LoadConfig defaults this to true when omitted; explicit false disables it.
+	EnableCommitProtocol *bool `yaml:"enable-commit-protocol"`
+	// RequireNoteCommit rejects legacy WS NoteModify/NoteDelete/NoteRename requests (strict mode).
+	RequireNoteCommit bool `yaml:"require-note-commit"`
+	// RequireResourceCommit activates strict-only conditional file, folder and setting writes.
+	RequireResourceCommit bool `yaml:"require-resource-commit"`
+	// MinClientVersion enforces a minimum plugin semver (e.g. "3.3.0") before any WS sync or write.
+	// Empty disables the client version gate.
+	MinClientVersion string `yaml:"min-client-version"`
+	// MinProtocolVersion enforces a minimum WS handshake protocol version (pv, e.g. 3) before any sync or write.
+	// Zero disables the protocol version gate.
+	MinProtocolVersion int `yaml:"min-protocol-version"`
+	// OperationReceiptRetentionTime controls how long committed operation receipts are retained before GC (e.g. "30d").
+	OperationReceiptRetentionTime string `yaml:"operation-receipt-retention-time" default:"30d"`
 	// RunMode run mode
 	// RunMode 运行模式
 	RunMode string `yaml:"run-mode" default:"release"`
@@ -43,4 +59,19 @@ type ServerConfig struct {
 	// CustomResponseHeaders custom response headers for all requests
 	// CustomResponseHeaders 所有请求的自定义响应头
 	CustomResponseHeaders map[string]string `yaml:"custom-response-headers"` // Custom response headers mapped to string
+}
+
+// NoteCommitEnabled reports whether vNext note commit actions are accepted on this server.
+func (c ServerConfig) NoteCommitEnabled() bool {
+	return c.RequireNoteCommit || (c.EnableCommitProtocol != nil && *c.EnableCommitProtocol)
+}
+
+// ResourceCommitEnabled reports whether vNext setting/file/folder commit actions are accepted on this server.
+func (c ServerConfig) ResourceCommitEnabled() bool {
+	return c.RequireResourceCommit || (c.EnableCommitProtocol != nil && *c.EnableCommitProtocol)
+}
+
+// CommitProtocolEnabled reports whether any vNext commit protocol domain is enabled.
+func (c ServerConfig) CommitProtocolEnabled() bool {
+	return c.NoteCommitEnabled() || c.ResourceCommitEnabled()
 }

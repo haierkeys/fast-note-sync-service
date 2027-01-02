@@ -15,6 +15,7 @@ type DbCleanTask struct {
 	logger                   *zap.Logger
 	retentionDuration        time.Duration
 	syncLogRetentionDuration time.Duration
+	receiptRetentionDuration time.Duration
 	historyKeepVersions      int
 }
 
@@ -35,102 +36,156 @@ func (t *DbCleanTask) IsStartupRun() bool {
 
 // Run 执行清理任务
 func (t *DbCleanTask) Run(ctx context.Context) error {
-	// 计算截止时间
-	cutoffTime := time.Now().Add(-t.retentionDuration).UnixMilli()
-
 	var errs []error
 
-	// 调用各 Service 的 CleanupByTime 方法
-	if err := t.app.NoteService.CleanupByTime(ctx, cutoffTime); err != nil {
-		errs = append(errs, err)
-		t.logger.Error("cleanup failed",
-			zap.String("task", t.Name()),
-			zap.String("service", "NoteService"),
-			zap.Error(err))
-	} else {
-		t.logger.Info("cleanup success",
-			zap.String("task", t.Name()),
-			zap.String("service", "NoteService"))
+	// 1. 仅在配置了正数 SoftDeleteRetentionTime 时执行软删物理清理
+	if t.retentionDuration > 0 {
+		cutoffTime := time.Now().Add(-t.retentionDuration).UnixMilli()
+
+		if t.app.NoteService != nil {
+			if err := t.app.NoteService.CleanupByTime(ctx, cutoffTime); err != nil {
+				errs = append(errs, err)
+				t.logger.Error("cleanup failed",
+					zap.String("task", t.Name()),
+					zap.String("service", "NoteService"),
+					zap.Error(err))
+			} else {
+				t.logger.Info("cleanup success",
+					zap.String("task", t.Name()),
+					zap.String("service", "NoteService"))
+			}
+		}
+
+		if t.app.FileService != nil {
+			if err := t.app.FileService.CleanupByTime(ctx, cutoffTime); err != nil {
+				errs = append(errs, err)
+				t.logger.Error("cleanup failed",
+					zap.String("task", t.Name()),
+					zap.String("service", "FileService"),
+					zap.Error(err))
+			} else {
+				t.logger.Info("cleanup success",
+					zap.String("task", t.Name()),
+					zap.String("service", "FileService"))
+			}
+		}
+
+		if t.app.SettingService != nil {
+			if err := t.app.SettingService.CleanupByTime(ctx, cutoffTime); err != nil {
+				errs = append(errs, err)
+				t.logger.Error("cleanup failed",
+					zap.String("task", t.Name()),
+					zap.String("service", "SettingService"),
+					zap.Error(err))
+			} else {
+				t.logger.Info("cleanup success",
+					zap.String("task", t.Name()),
+					zap.String("service", "SettingService"))
+			}
+		}
+
+		// 显式 0 表示无限保留，即使软删物理清理已启用也不删除历史版本。
+		if t.historyKeepVersions > 0 && t.app.NoteHistoryService != nil {
+			if err := t.app.NoteHistoryService.CleanupByTime(ctx, cutoffTime, t.historyKeepVersions); err != nil {
+				errs = append(errs, err)
+				t.logger.Error("cleanup failed",
+					zap.String("task", t.Name()),
+					zap.String("service", "NoteHistoryService"),
+					zap.Error(err))
+			} else {
+				t.logger.Info("cleanup success",
+					zap.String("task", t.Name()),
+					zap.String("service", "NoteHistoryService"))
+			}
+		}
 	}
 
-	if err := t.app.FileService.CleanupByTime(ctx, cutoffTime); err != nil {
-		errs = append(errs, err)
-		t.logger.Error("cleanup failed",
-			zap.String("task", t.Name()),
-			zap.String("service", "FileService"),
-			zap.Error(err))
-	} else {
-		t.logger.Info("cleanup success",
-			zap.String("task", t.Name()),
-			zap.String("service", "FileService"))
+	// 2. 清理 SyncLog（始终运行，不受 SoftDeleteRetentionTime 为 0/空 影响）
+	if t.syncLogRetentionDuration > 0 && t.app.SyncLogService != nil {
+		syncLogCutoffTime := time.Now().Add(-t.syncLogRetentionDuration).UnixMilli()
+		if err := t.app.SyncLogService.CleanupByTime(ctx, syncLogCutoffTime); err != nil {
+			errs = append(errs, err)
+			t.logger.Error("cleanup failed",
+				zap.String("task", t.Name()),
+				zap.String("service", "SyncLogService"),
+				zap.Error(err))
+		} else {
+			t.logger.Info("cleanup success",
+				zap.String("task", t.Name()),
+				zap.String("service", "SyncLogService"))
+		}
 	}
 
-	if err := t.app.SettingService.CleanupByTime(ctx, cutoffTime); err != nil {
-		errs = append(errs, err)
-		t.logger.Error("cleanup failed",
-			zap.String("task", t.Name()),
-			zap.String("service", "SettingService"),
-			zap.Error(err))
-	} else {
-		t.logger.Info("cleanup success",
-			zap.String("task", t.Name()),
-			zap.String("service", "SettingService"))
+	// 3. 清理重复记录 (按 Path)
+	if t.app.NoteService != nil {
+		if err := t.app.NoteService.CleanDuplicateNotesAll(ctx); err != nil {
+			errs = append(errs, err)
+			t.logger.Error("cleanup duplicate failed",
+				zap.String("task", t.Name()),
+				zap.String("service", "NoteService"),
+				zap.Error(err))
+		} else {
+			t.logger.Info("cleanup duplicate success",
+				zap.String("task", t.Name()),
+				zap.String("service", "NoteService"))
+		}
 	}
 
-	// 清理 NoteHistory
-	if err := t.app.NoteHistoryService.CleanupByTime(ctx, cutoffTime, t.historyKeepVersions); err != nil {
-		errs = append(errs, err)
-		t.logger.Error("cleanup failed",
-			zap.String("task", t.Name()),
-			zap.String("service", "NoteHistoryService"),
-			zap.Error(err))
-	} else {
-		t.logger.Info("cleanup success",
-			zap.String("task", t.Name()),
-			zap.String("service", "NoteHistoryService"))
+	if t.app.FileService != nil {
+		if err := t.app.FileService.CleanDuplicateFilesAll(ctx); err != nil {
+			errs = append(errs, err)
+			t.logger.Error("cleanup duplicate failed",
+				zap.String("task", t.Name()),
+				zap.String("service", "FileService"),
+				zap.Error(err))
+		} else {
+			t.logger.Info("cleanup duplicate success",
+				zap.String("task", t.Name()),
+				zap.String("service", "FileService"))
+		}
 	}
 
-	// 清理 SyncLog
-	syncLogCutoffTime := time.Now().Add(-t.syncLogRetentionDuration).UnixMilli()
-	if err := t.app.SyncLogService.CleanupByTime(ctx, syncLogCutoffTime); err != nil {
-		errs = append(errs, err)
-		t.logger.Error("cleanup failed",
-			zap.String("task", t.Name()),
-			zap.String("service", "SyncLogService"),
-			zap.Error(err))
-	} else {
-		t.logger.Info("cleanup success",
-			zap.String("task", t.Name()),
-			zap.String("service", "SyncLogService"))
+	// 4. 清理过期 Token
+	if t.app.Services != nil && t.app.Services.TokenService != nil {
+		var uids []int64
+		var uidErr error
+		if t.app.UserService != nil {
+			uids, uidErr = t.app.UserService.GetAllUIDs(ctx)
+		} else if t.app.Repositories != nil && t.app.UserRepo != nil {
+			uids, uidErr = t.app.UserRepo.GetAllUIDs(ctx)
+		}
+		if uidErr != nil {
+			errs = append(errs, uidErr)
+			t.logger.Error("cleanup expired tokens failed: get user UIDs",
+				zap.String("task", t.Name()),
+				zap.Error(uidErr))
+		} else {
+			for _, uid := range uids {
+				if err := t.app.Services.TokenService.CleanExpired(ctx, uid, 0); err != nil {
+					errs = append(errs, err)
+					t.logger.Error("cleanup expired tokens failed",
+						zap.String("task", t.Name()),
+						zap.Int64("uid", uid),
+						zap.Error(err))
+				}
+				if t.receiptRetentionDuration > 0 && t.app.Infra != nil && t.app.Dao != nil {
+					receiptCutoff := time.Now().Add(-t.receiptRetentionDuration).UnixMilli()
+					if _, err := t.app.Dao.PruneExpiredReceipts(ctx, uid, receiptCutoff); err != nil {
+						errs = append(errs, err)
+						t.logger.Error("cleanup expired operation receipts failed",
+							zap.String("task", t.Name()),
+							zap.Int64("uid", uid),
+							zap.Error(err))
+					}
+				}
+			}
+		}
 	}
 
-	// 清理重复记录 (按 Path)
-	if err := t.app.NoteService.CleanDuplicateNotesAll(ctx); err != nil {
-		errs = append(errs, err)
-		t.logger.Error("cleanup duplicate failed",
-			zap.String("task", t.Name()),
-			zap.String("service", "NoteService"),
-			zap.Error(err))
-	} else {
-		t.logger.Info("cleanup duplicate success",
-			zap.String("task", t.Name()),
-			zap.String("service", "NoteService"))
+	// 5. 清理闲置数据库连接 (保持 1 小时闲置)
+	if t.app.Infra != nil && t.app.Dao != nil {
+		t.app.Dao.CleanupConnections(time.Hour)
 	}
-
-	if err := t.app.FileService.CleanDuplicateFilesAll(ctx); err != nil {
-		errs = append(errs, err)
-		t.logger.Error("cleanup duplicate failed",
-			zap.String("task", t.Name()),
-			zap.String("service", "FileService"),
-			zap.Error(err))
-	} else {
-		t.logger.Info("cleanup duplicate success",
-			zap.String("task", t.Name()),
-			zap.String("service", "FileService"))
-	}
-
-	// 清理闲置数据库连接 (保持 1 小时闲置)
-	t.app.Dao.CleanupConnections(time.Hour)
 
 	if len(errs) > 0 {
 		return errs[0] // 返回第一个错误
@@ -140,37 +195,52 @@ func (t *DbCleanTask) Run(ctx context.Context) error {
 }
 
 // NewDbCleanTask 创建清理任务
+// 始终注册 DbCleanTask，即使 SoftDeleteRetentionTime 为空或 "0"（此时仅跳过软删物理清理），
+// 以确保 SyncLog 清理、重复记录去重、过期 Token 清理与闲置数据库连接回收始终正常运行。
 func NewDbCleanTask(appContainer *app.App) (Task, error) {
+	var duration time.Duration
 	retentionTimeStr := appContainer.Config().App.SoftDeleteRetentionTime
-	if retentionTimeStr == "" {
-		return nil, nil
-	}
-	duration, err := util.ParseDuration(retentionTimeStr)
-	if err != nil {
-		return nil, err
-	}
-
-	if duration <= 0 {
-		return nil, nil
+	if retentionTimeStr != "" && retentionTimeStr != "0" {
+		parsed, err := util.ParseDuration(retentionTimeStr)
+		if err != nil {
+			appContainer.Logger().Warn("invalid soft-delete-retention-time, disabling soft-delete physical cleanup",
+				zap.String("value", retentionTimeStr),
+				zap.Error(err))
+		} else if parsed > 0 {
+			duration = parsed
+		}
 	}
 
 	// 解析同步日志保留时间
+	var syncLogDuration time.Duration
 	syncLogRetentionTimeStr := appContainer.Config().App.SyncLogRetentionTime
 	if syncLogRetentionTimeStr == "" {
-		syncLogRetentionTimeStr = "30d" // Default
-	}
-	syncLogDuration, err := util.ParseDuration(syncLogRetentionTimeStr)
-	if err != nil {
-		syncLogDuration = 30 * 24 * time.Hour // Fallback
+		syncLogDuration = 30 * 24 * time.Hour // Default 30d
+	} else if syncLogRetentionTimeStr != "0" {
+		parsed, err := util.ParseDuration(syncLogRetentionTimeStr)
+		if err != nil {
+			syncLogDuration = 30 * 24 * time.Hour // Fallback
+		} else if parsed > 0 {
+			syncLogDuration = parsed
+		}
 	}
 
-	// 获取历史记录保留版本数，未配置时默认 10；显式配置 0 表示不做版本数下限保护
-	historyKeepVersions := 10
-	if hv := appContainer.Config().App.HistoryKeepVersions; hv != nil {
+	// 与 NoteHistoryService 一致：默认保留 100 个版本，显式配置 0 表示无限保留。
+	historyKeepVersions := 100
+	if hv := appContainer.Config().App.HistoryKeepVersions; hv != nil && *hv >= 0 {
 		historyKeepVersions = *hv
 	}
-	if historyKeepVersions < 0 {
-		historyKeepVersions = 10
+
+	var receiptDuration time.Duration
+	receiptRetentionStr := appContainer.Config().Server.OperationReceiptRetentionTime
+	if receiptRetentionStr == "" {
+		receiptDuration = 30 * 24 * time.Hour // Default 30d
+	} else if receiptRetentionStr != "0" {
+		if parsed, err := util.ParseDuration(receiptRetentionStr); err == nil && parsed > 0 {
+			receiptDuration = parsed
+		} else {
+			receiptDuration = 30 * 24 * time.Hour
+		}
 	}
 
 	return &DbCleanTask{
@@ -178,6 +248,7 @@ func NewDbCleanTask(appContainer *app.App) (Task, error) {
 		logger:                   appContainer.Logger(),
 		retentionDuration:        duration,
 		syncLogRetentionDuration: syncLogDuration,
+		receiptRetentionDuration: receiptDuration,
 		historyKeepVersions:      historyKeepVersions,
 	}, nil
 }

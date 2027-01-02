@@ -651,8 +651,6 @@ func (a *App) Shutdown(ctx context.Context) error {
 		}
 	}
 
-
-
 	// 0.2 Shutdown CloudflareService
 	if a.CloudflareService != nil {
 		a.logger.Info("Shutting down cloudflare service...")
@@ -775,5 +773,21 @@ func (a *App) TrackOperation() func() {
 	a.wg.Add(1)
 	return func() {
 		a.wg.Done()
+	}
+}
+
+// SyncProtocolPolicy returns the vNext sync capability & client version gate policy.
+func (a *App) SyncProtocolPolicy() pkgapp.SyncProtocolPolicy {
+	if a == nil || a.config == nil {
+		return pkgapp.SyncProtocolPolicy{}
+	}
+	srv := a.config.Server
+	return pkgapp.SyncProtocolPolicy{
+		NoteCommitEnabled:     srv.NoteCommitEnabled(),
+		ResourceCommitEnabled: srv.ResourceCommitEnabled(),
+		RequireNoteCommit:     srv.RequireNoteCommit,
+		RequireResourceCommit: srv.RequireResourceCommit,
+		MinClientVersion:      srv.MinClientVersion,
+		MinProtocolVersion:    srv.MinProtocolVersion,
 	}
 }

@@ -45,6 +45,8 @@ const (
 
 	// ---------------- Note ----------------
 
+	NoteReceiveCommit WebSocketReceiveAction = "NoteCommit"
+
 	// NoteReceiveSync note synchronization request
 	// NoteReceiveSync 笔记同步请求
 	NoteReceiveSync WebSocketReceiveAction = "NoteSync"
@@ -136,6 +138,8 @@ const (
 	FolderSyncBatchAck WebSocketSendAction = "FolderSyncBatchAck"
 
 	// ---------------- Note ----------------
+
+	NoteCommitAck WebSocketSendAction = "NoteCommitAck"
 
 	// NoteSyncModify note synchronization modification
 	// NoteSyncModify 笔记同步修改
@@ -269,4 +273,30 @@ const (
 	FolderSyncPageAck WebSocketReceiveAction = "FolderSyncPageAck"
 )
 
+const (
+	NoteReceiveCommitDelete = "NoteCommitDelete"
+	NoteCommitDeleteAck     = "NoteCommitDeleteAck"
+	NoteReceiveCommitRename = "NoteCommitRename"
+	NoteCommitRenameAck     = "NoteCommitRenameAck"
+	SettingReceiveCommit    = "SettingCommit"
+	SettingCommitAck        = "SettingCommitAck"
+	FileReceiveCommit       = "FileCommit"
+	FileCommitAck           = "FileCommitAck"
+	FolderReceiveCommit     = "FolderCommit"
+	FolderCommitAck         = "FolderCommitAck"
+)
 
+const (
+	FileReceiveCommitDelete    = "FileCommitDelete"
+	FileCommitDeleteAck        = "FileCommitDeleteAck"
+	FileReceiveCommitRename    = "FileCommitRename"
+	FileCommitRenameAck        = "FileCommitRenameAck"
+	FolderReceiveCommitDelete  = "FolderCommitDelete"
+	FolderCommitDeleteAck      = "FolderCommitDeleteAck"
+	FolderReceiveCommitRename  = "FolderCommitRename"
+	FolderCommitRenameAck      = "FolderCommitRenameAck"
+	SettingReceiveCommitDelete = "SettingCommitDelete"
+	SettingCommitDeleteAck     = "SettingCommitDeleteAck"
+	ResourceReceiveHeads       = "ResourceHeads"
+	ResourceHeadsAck           = "ResourceHeadsAck"
+)
