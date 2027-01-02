@@ -150,25 +150,26 @@ func AuthenticateUserToken(c *gin.Context, secretKey string, tokenService servic
 		}
 	}
 
-	go func() {
-		clientName := c.GetHeader("x-client-name")
-		if clientName != "" {
-			if decoded, err := url.QueryUnescape(clientName); err == nil {
-				clientName = decoded
-			}
+	// Gin reuses the request context after the handler returns.
+	clientName := c.GetHeader("x-client-name")
+	if clientName != "" {
+		if decoded, err := url.QueryUnescape(clientName); err == nil {
+			clientName = decoded
 		}
+	}
 
-		log := &domain.AuthTokenLog{
-			TokenID:       dbToken.ID,
-			UID:           dbToken.UID,
-			Protocol:      protocol,
-			Client:        reqClientType,
-			ClientName:    clientName,
-			ClientVersion: c.GetHeader("x-client-version"),
-			IP:            c.ClientIP(),
-			UA:            c.GetHeader("User-Agent"),
-			StatusCode:    int64(c.Writer.Status()),
-		}
+	log := &domain.AuthTokenLog{
+		TokenID:       dbToken.ID,
+		UID:           dbToken.UID,
+		Protocol:      protocol,
+		Client:        reqClientType,
+		ClientName:    clientName,
+		ClientVersion: c.GetHeader("x-client-version"),
+		IP:            c.ClientIP(),
+		UA:            c.GetHeader("User-Agent"),
+		StatusCode:    int64(c.Writer.Status()),
+	}
+	go func() {
 		_ = tokenService.RecordAccessLog(context.Background(), log)
 	}()
 
